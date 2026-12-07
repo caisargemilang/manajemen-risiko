@@ -1,6 +1,6 @@
 # Risk Register ITPLN
 
-Aplikasi pencatatan risiko unit kerja berbasis Laravel 10, Breeze (Blade), dan MySQL. Proyek ini sudah disiapkan untuk PHP 8.1 di Laragon.
+Aplikasi pencatatan risiko unit kerja berbasis Laravel 10, Breeze (Blade), dan MySQL. Proyek ini saat ini menggunakan Laravel 10.50.3 dan disiapkan untuk PHP 8.1 di Laragon.
 
 ## Persyaratan
 
@@ -14,14 +14,21 @@ Aplikasi pencatatan risiko unit kerja berbasis Laravel 10, Breeze (Blade), dan M
 1. Buka Laragon dan pastikan MySQL sudah aktif (Apache opsional jika memakai `php artisan serve`).
 2. Buat database kosong bernama `risk_itpln` melalui HeidiSQL atau phpMyAdmin jika belum ada.
 3. Pastikan `.env` memakai koneksi MySQL yang sesuai. Nilai awal Laragon: `DB_HOST=127.0.0.1`, `DB_PORT=3306`, `DB_DATABASE=risk_itpln`, `DB_USERNAME=root`, `DB_PASSWORD=`. Sesuaikan jika kredensial MySQL Anda berbeda.
-4. Buka terminal Laragon di folder `C:\laragon\www\laravel-risk`, lalu jalankan:
+4. Buka terminal di folder `C:\laragon\www\laravel-risk`, lalu jalankan perintah berikut satu per satu:
 
    ```sh
    composer install
    npm install
    npm run build
    php artisan migrate
+   php artisan db:seed
    ```
+
+Seeder membuat akun admin `admin@itpln.test` dan dua akun unit contoh. Kata sandi acak yang kuat dicetak sekali di terminal saat akun pertama kali dibuat. Simpan dengan aman dan segera ganti setelah login. Menjalankan ulang seeder tidak mengganti kata sandi akun yang sudah ada.
+
+Pendaftaran publik dinonaktifkan. Admin membuat atau mengatur ulang akun unit lewat menu **Kelola Akun Unit**. Setiap akun unit hanya dapat mengakses data risiko unitnya sendiri.
+
+Setiap risiko dicatat melalui enam tahap: identifikasi, penilaian inherent, perlakuan, target residual, hasil skor, dan monitoring. Akun unit dapat menambahkan hingga tiga risiko lain dalam satu pengisian; semuanya divalidasi dan disimpan sebagai catatan terpisah. Kategori skor mengikuti rentang 1–4 Rendah, 5–9 Moderat, 10–15 Tinggi, dan 16–25 Ekstrem. Kategori *risk appetite* memakai matriks kemungkinan-dampak tersendiri dan tidak selalu sama dengan kategori skor. Target residual bukan bukti bahwa tindakan telah selesai.
 
 ## Menjalankan aplikasi
 
@@ -31,14 +38,10 @@ Pastikan MySQL Laragon aktif, lalu jalankan dari folder proyek:
 php artisan serve
 ```
 
-Jangan tutup terminal tersebut selama aplikasi digunakan. Buka <http://127.0.0.1:8000/register> dan daftarkan akun dengan nama unit kerja. Akun baru otomatis memiliki peran `unit`; akun unit hanya dapat melihat, mengisi, mengubah, dan mengunduh risiko miliknya sendiri.
-
-Untuk menjadikan akun PRP sebagai admin, daftarkan akun tersebut terlebih dahulu, lalu ubah perannya melalui HeidiSQL/phpMyAdmin:
-
-```sql
-UPDATE users SET role = 'admin' WHERE email = 'admin@itpln.ac.id';
-```
-
-Admin dapat membuka dashboard semua unit di <http://127.0.0.1:8000/dashboard> dan melihat, memfilter, serta mengunduh Risk Register semua unit di <http://127.0.0.1:8000/risks>. Akun unit yang membuka dashboard akan langsung diarahkan ke Risk Register. Jika port 8000 sudah terpakai, jalankan `php artisan serve --port=8001` dan buka alamat dengan port 8001.
+Jangan tutup terminal tersebut selama aplikasi digunakan. Buka <http://127.0.0.1:8000/login> dan masuk dengan akun yang dibuat admin atau seeder. Admin dapat membuka dashboard, mengelola akun unit, dan melihat serta memfilter daftar risiko semua unit. Jika port 8000 sudah terpakai, jalankan `php artisan serve --port=8001` dan buka alamat dengan port 8001.
 
 Untuk pengembangan frontend, jalankan `npm run dev` di terminal terpisah. Jalankan pemeriksaan aplikasi dengan `php artisan test`. Jangan bagikan atau commit file `.env`; gunakan `.env.example` sebagai templat konfigurasi.
+
+## Pengaturan production
+
+Sebelum aplikasi diakses publik, atur sekurang-kurangnya `APP_ENV=production` dan `APP_DEBUG=false` di `.env`, gunakan kata sandi database yang kuat, lalu jalankan `php artisan config:cache`. Jangan gunakan kredensial contoh untuk deployment.

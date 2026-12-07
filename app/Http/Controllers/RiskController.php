@@ -2,160 +2,1323 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Announcement;
 use App\Models\Risk;
+use App\Models\RiskCategory;
+use App\Models\RiskHistory;
+use App\Models\RiskMitigationAction;
+use App\Models\RiskObjective;
+use App\Models\RiskPeriod;
+use App\Models\RiskUnit;
+use App\Models\SystemNotification;
+use App\Models\UnlockRequest;
 use App\Models\User;
-use Illuminate\Http\Request;
+use App\Services\RiskRegisterSpreadsheet;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class RiskController extends Controller
 {
-    public function dashboard()
+    public function dashboard(Request $request)
     {
-        $risks = Risk::with('user')->latest()->get();
+        $user = $request->user();
+        $isAdmin = $user->isAdmin();
+        $periods = RiskPeriod::orderByDesc('year')->get();
+        $selectedPeriod = $this->resolveSelectedPeriod($request);
+
+        $risks = Risk::with(['user', 'riskUnit', 'riskCategory', 'riskObjective', 'reviewer', 'mitigationActions'])
+            ->where(function (Builder $q) use ($selectedPeriod) {
+                $q->where('risk_period_id', $selectedPeriod->id)
+                    ->orWhereNull('risk_period_id');
+            })
+            ->when(! $isAdmin, fn (Builder $query) => $this->scopeQueryToUnitUser($query, $user))
+            ->latest()
+            ->get();
+
         $levels = [
-            'Sangat rendah' => 0,
             'Rendah' => 0,
             'Moderat' => 0,
             'Tinggi' => 0,
             'Ekstrem' => 0,
         ];
+        $inherentLevels = $levels;
+        $targetLevels = $levels;
 
         foreach ($risks as $risk) {
-            [$level] = Risk::level($risk->residual_score);
-            $levels[$level]++;
+            [$resLevel] = Risk::level($risk->residual_score);
+            [$inhLevel] = Risk::level($risk->inherent_score);
+            [$tarLevel] = Risk::level($risk->target_score);
+            $levels[$resLevel]++;
+            $inherentLevels[$inhLevel]++;
+            $targetLevels[$tarLevel]++;
         }
 
-        $attentionRisks = $risks
-            ->filter(fn (Risk $risk) => $risk->residual_score > 9)
-            ->sortByDesc('residual_score')
-            ->take(5);
+        $totalRisks = $risks->count();
+        $avgInherent = $totalRisks > 0 ? round($risks->avg(fn (Risk $r) => $r->inherent_score), 1) : 0.0;
+        $avgResidual = $totalRisks > 0 ? round($risks->avg(fn (Risk $r) => $r->residual_score), 1) : 0.0;
+        $avgTarget = $totalRisks > 0 ? round($risks->avg(fn (Risk $r) => $r->target_score), 1) : 0.0;
+
+        $rankedRisks = $risks->sortByDesc(fn (Risk $risk) => $risk->residual_score)->values();
+
+        $announcements = Announcement::with('riskUnits')
+            ->activeForUser($user)
+            ->latest()
+            ->get();
+
+        $pendingUnlockCount = $isAdmin
+            ? UnlockRequest::where('status', UnlockRequest::STATUS_PENDING)->count()
+            : 0;
 
         return view('dashboard', [
-            'totalRisks' => $risks->count(),
+            'allRisks' => $risks,
+            'rankedRisks' => $rankedRisks,
+            'strategicRisks' => $rankedRisks->take(5),
+            'totalRisks' => $totalRisks,
+            'completedRisks' => $risks->filter(fn (Risk $r) => $r->isCompletedStatus())->count(),
             'highRisks' => $risks->filter(fn (Risk $risk) => $risk->residual_score > 9)->count(),
-            'overdueRisks' => $risks->filter(fn (Risk $risk) => $risk->due && $risk->due->lt(today()))->count(),
+            'outsideAppetiteRisks' => $risks->filter(fn (Risk $risk) => Risk::isOutsideAppetite((int) $risk->lr, (int) $risk->ir))->count(),
+            'overdueRisks' => $risks->filter(fn (Risk $risk) =>
+                (! $risk->isAcceptOption() && $risk->due && $risk->due->lt(today()) && ! $risk->isCompletedStatus())
+                || ($risk->next_review_date && $risk->next_review_date->lt(today()))
+            )->count(),
+            'avgInherent' => $avgInherent,
+            'avgResidual' => $avgResidual,
+            'avgTarget' => $avgTarget,
             'levels' => $levels,
-            'attentionRisks' => $attentionRisks,
-            'recentRisks' => $risks->take(5),
+            'inherentLevels' => $inherentLevels,
+            'targetLevels' => $targetLevels,
+            'recentRisks' => $risks->take(6),
+            'pendingReviewCount' => $isAdmin
+                ? Risk::where('risk_period_id', $selectedPeriod->id)->whereIn('review_status', Risk::PENDING_REVIEW_STATUSES)->count()
+                : $risks->whereIn('review_status', [Risk::REVIEW_REVISION, Risk::REVIEW_REJECTED])->count(),
+            'pendingUnlockCount' => $pendingUnlockCount,
+            'announcements' => $announcements,
+            'periods' => $periods,
+            'selectedPeriod' => $selectedPeriod,
+            'isAdmin' => $isAdmin,
         ]);
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        $request = request();
-        $risks = $this->riskQueryForCurrentUser($request)->latest()->get();
-        $isAdmin = auth()->user()->isAdmin();
+        return $this->renderRegisterView($request, null);
+    }
+
+    public function edit(Request $request, Risk $risk)
+    {
+        $user = $request->user();
+        abort_unless(! $user->isAdmin() && $this->userOwnsRisk($user, $risk), 403);
+
+        return $this->renderRegisterView($request, $risk);
+    }
+
+    private function renderRegisterView(Request $request, ?Risk $editingRisk)
+    {
+        $user = $request->user();
+        $isAdmin = $user->isAdmin();
+        $periods = RiskPeriod::orderByDesc('year')->get();
+        $selectedPeriod = $editingRisk?->riskPeriod ?? $this->resolveSelectedPeriod($request);
+
+        $risks = $this->riskQueryForCurrentUser($request, $selectedPeriod)
+            ->orderBy('risk_category_id')
+            ->orderBy('category')
+            ->latest()
+            ->get();
+
         $units = $isAdmin
-            ? User::where('role', User::ROLE_UNIT)->orderBy('name')->get(['id', 'name'])
+            ? User::where('role', User::ROLE_UNIT)->orderBy('name')->get(['id', 'name', 'risk_unit_id'])
+            : collect();
+
+        $riskUnits = RiskUnit::where(function (Builder $q) use ($editingRisk, $user) {
+            $q->where('is_active', true);
+            if ($editingRisk?->risk_unit_id) {
+                $q->orWhere('id', $editingRisk->risk_unit_id);
+            }
+            if ($user->risk_unit_id) {
+                $q->orWhere('id', $user->risk_unit_id);
+            }
+        })->orderBy('name')->get();
+
+        $categories = RiskCategory::where(function (Builder $q) use ($editingRisk) {
+            $q->where('is_active', true);
+            if ($editingRisk?->risk_category_id) {
+                $q->orWhere('id', $editingRisk->risk_category_id);
+            }
+        })->orderBy('sort_order')->orderBy('code')->get();
+
+        $objectives = RiskObjective::where('is_active', true)
+            ->when($user->risk_unit_id, function (Builder $q, int $unitId) {
+                $q->where(fn (Builder $sub) => $sub->whereNull('risk_unit_id')->orWhere('risk_unit_id', $unitId));
+            })
+            ->orderBy('ss_code')
+            ->orderBy('sk_code')
+            ->orderBy('code')
+            ->get();
+
+        $savedRisks = collect();
+        if ($request->session()->has('saved_risk_ids')) {
+            $savedIds = (array) $request->session()->get('saved_risk_ids', []);
+            $savedRisks = $risks->whereIn('id', $savedIds)->values();
+        }
+
+        $unitModel = $user->riskUnit ?? ($editingRisk?->riskUnit ?? $riskUnits->first());
+        $canEditPlanning = ! $isAdmin && (
+            $selectedPeriod->canEditPlanning($user->risk_unit_id)
+            || ($editingRisk && $selectedPeriod->isOpen() && (
+                in_array($editingRisk->review_status, [Risk::REVIEW_REVISION, Risk::REVIEW_REJECTED], true)
+                || ($editingRisk->is_unlocked && ! $editingRisk->isLockedByApproval())
+            ))
+        );
+        $canEditMonitoring = ! $isAdmin && (
+            $selectedPeriod->canEditMonitoring($user->risk_unit_id)
+            || ($editingRisk && $selectedPeriod->isOpen() && $editingRisk->is_unlocked && ! $editingRisk->isLockedByApproval())
+        );
+
+        $pendingUnlockRequests = ! $isAdmin && $user->risk_unit_id
+            ? UnlockRequest::where('risk_period_id', $selectedPeriod->id)
+                ->where('risk_unit_id', $user->risk_unit_id)
+                ->latest()
+                ->limit(5)
+                ->get()
             : collect();
 
         return view('risks.index', [
             'risks' => $risks,
+            'savedRisks' => $savedRisks,
             'units' => $units,
+            'riskUnits' => $riskUnits,
+            'categories' => $categories,
+            'objectives' => $objectives,
+            'periods' => $periods,
+            'selectedPeriod' => $selectedPeriod,
+            'lockedUnit' => $user->riskUnit,
+            'unitPositions' => $unitModel ? $unitModel->availablePositions() : ['Kepala Bagian', 'Kepala Subbagian', 'Koordinator Program Kerja'],
+            'canEditPlanning' => $canEditPlanning,
+            'canEditMonitoring' => $canEditMonitoring,
+            'pendingUnlockRequests' => $pendingUnlockRequests,
             'selectedUnit' => $isAdmin ? $request->query('unit_id') : null,
+            'selectedOwnerUnit' => $isAdmin ? $request->query('owner_unit_id') : null,
+            'selectedCategory' => $request->query('category'),
+            'selectedReviewStatus' => $request->query('review_status'),
+            'selectedAppetite' => $request->query('appetite'),
+            'selectedMonitoring' => $request->query('monitoring'),
+            'activeViewTab' => $request->query('view_tab', $selectedPeriod->active_phase === RiskPeriod::PHASE_MONITORING ? 'monitoring' : 'register'),
+            'searchQuery' => $request->query('q'),
+            'selectedCellL' => $request->query('cell_l'),
+            'selectedCellI' => $request->query('cell_i'),
+            'selectedMapStage' => $request->query('map_stage', 'residual'),
             'isAdmin' => $isAdmin,
-            'editingRisk' => null,
+            'editingRisk' => $editingRisk?->loadMissing(['mitigationActions', 'histories.actor']),
         ]);
     }
 
     public function store(Request $request)
     {
-        abort_unless(! $request->user()->isAdmin(), 403);
+        $user = $request->user();
+        abort_unless(! $user->isAdmin(), 403);
 
-        $d = $this->validatedRiskData($request);
-        $d['user_id'] = $request->user()->id;
-        $d['code'] = Risk::nextCode((int) $d['category']);
-        Risk::create($d);
+        $period = $this->resolveSelectedPeriod($request);
+        if (! $period->canEditPlanning($user->risk_unit_id)) {
+            throw ValidationException::withMessages([
+                'period_lock' => 'Sesi pengisian Fase Perencanaan periode ' . $period->year . ' sedang terkunci atau melewati tenggat waktu. Silakan ajukan pembukaan kunci (Request Unlock) kepada Admin.',
+            ]);
+        }
 
-        return redirect()->route('risks.index')->with('ok', 'Risiko tersimpan: ' . $d['code']);
-    }
+        $additional = $request->validate([
+            'additional_risks' => ['sometimes', 'array', 'max:3'],
+            'additional_risks.*' => ['required', 'array'],
+        ])['additional_risks'] ?? [];
 
-    public function edit(Risk $risk)
-    {
-        abort_unless(! auth()->user()->isAdmin() && $risk->user_id === auth()->id(), 403);
+        $parsedPayloads = [$this->validatedRiskData($request, null, $user, $period)];
+        $errors = [];
+        foreach ($additional as $index => $payload) {
+            try {
+                $parsedPayloads[] = $this->validatedRiskData(new Request($payload), null, $user, $period);
+            } catch (ValidationException $exception) {
+                foreach ($exception->errors() as $field => $messages) {
+                    $errors["additional_risks.$index.$field"] = $messages;
+                }
+            }
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
 
-        return view('risks.index', [
-            'risks' => $this->riskQueryForCurrentUser(request())->latest()->get(),
-            'units' => collect(),
-            'selectedUnit' => null,
-            'isAdmin' => false,
-            'editingRisk' => $risk,
+        [$codes, $ids, $firstRisk] = DB::transaction(function () use ($parsedPayloads, $request, $user, $period): array {
+            $codes = [];
+            $ids = [];
+            $first = null;
+            foreach ($parsedPayloads as $idx => [$riskAttributes, $actionRows]) {
+                $riskAttributes['user_id'] = $user->id;
+                $riskAttributes['risk_period_id'] = $period->id;
+                $riskAttributes['code'] = Risk::nextCode(
+                    (int) ($riskAttributes['risk_category_id'] ?: $riskAttributes['category']),
+                    (int) $riskAttributes['risk_unit_id'],
+                    $period->year
+                );
+                $riskAttributes['review_status'] = Risk::REVIEW_PENDING;
+                $created = Risk::create($riskAttributes);
+
+                if ($idx === 0 && $request->hasFile('evidence_file')) {
+                    $file = $request->file('evidence_file');
+                    $created->evidence_path = $file->store('evidences/' . $created->id, config('filesystems.evidence_disk', 'public'));
+                    $created->evidence_original_name = $file->getClientOriginalName();
+                    $created->save();
+                }
+
+                $this->syncMitigationActions($created, $actionRows);
+
+                RiskHistory::create([
+                    'risk_id' => $created->id,
+                    'risk_unit_id' => $created->risk_unit_id,
+                    'actor_id' => $user->id,
+                    'actor_role' => 'unit',
+                    'action' => RiskHistory::ACTION_SUBMITTED,
+                    'review_status' => Risk::REVIEW_PENDING,
+                    'note' => 'Pengajuan baru untuk program kerja RKA (' . ($created->sk_code ?: $created->objective_code) . ').',
+                    'changed_fields' => [],
+                ]);
+
+                $codes[] = $created->code;
+                $ids[] = $created->id;
+                $first ??= $created;
+            }
+
+            return [$codes, $ids, $first];
+        });
+
+        // Bagian A.2: Notifikasi pengajuan HANYA masuk ke akun Admin (requires_action = true); unit pengirim tidak menerima notifikasi balik
+        $unitName = $user->riskUnit?->name ?? $firstRisk?->riskUnit?->name ?? $user->name;
+        SystemNotification::create([
+            'for_admin' => true,
+            'sender_id' => $user->id,
+            'risk_id' => $firstRisk?->id,
+            'type' => 'submission',
+            'requires_action' => true,
+            'title' => 'Pengajuan Risk Register Baru: ' . $unitName,
+            'message' => sprintf(
+                'Unit %s mengirimkan %d entri risiko (%s) pada periode %d (%s WIB).',
+                $unitName,
+                count($codes),
+                implode(', ', $codes),
+                $period->year,
+                now()->format('d/m/Y H:i')
+            ),
+            'action_url' => route('risks.index', ['period_year' => $period->year, 'owner_unit_id' => $firstRisk?->risk_unit_id]),
         ]);
+
+        $summary = count($codes) > 1
+            ? count($codes) . ' risiko (' . implode(', ', $codes) . ') berhasil dikirim ke antrean Validasi Admin.'
+            : 'Risiko ' . $codes[0] . ' berhasil disimpan dan dikirim ke antrean Validasi Admin.';
+
+        return redirect()->route('risks.index', ['period_year' => $period->year])
+            ->with('ok', $summary)
+            ->with('saved_risk_ids', $ids);
     }
 
     public function update(Request $request, Risk $risk)
     {
-        abort_unless(! $request->user()->isAdmin() && $risk->user_id === $request->user()->id, 403);
-
-        $risk->update($this->validatedRiskData($request));
-
-        return redirect()->route('risks.index')->with('ok', 'Risiko diperbarui: ' . $risk->code);
-    }
-
-    private function validatedRiskData(Request $request): array
-    {
-        return $request->validate([
-            'category' => ['required', Rule::in(array_keys(Risk::CATEGORIES))],
-            'owner' => 'required|string|max:255',
-            'objective' => 'required|string',
-            'event' => 'required|string',
-            'cause' => 'required|string',
-            'source' => ['required', Rule::in(['Internal', 'Eksternal'])],
-            'control' => 'nullable|string',
-            'li' => 'required|integer|between:1,5',
-            'ii' => 'required|integer|between:1,5',
-            'lr' => 'required|integer|between:1,5',
-            'ir' => 'required|integer|between:1,5',
-            'option' => ['required', Rule::in(['Mitigasi', 'Terima', 'Alihkan', 'Hindari'])],
-            'action' => 'nullable|string',
-            'pic' => 'nullable|string|max:255',
-            'due' => 'nullable|date',
-        ]);
-    }
-
-    public function destroy(Risk $risk)
-    {
-        abort_unless(! auth()->user()->isAdmin() && $risk->user_id === auth()->id(), 403);
-        $risk->delete();
-
-        return redirect()->route('risks.index')->with('ok', 'Risiko dihapus.');
-    }
-
-    /** Ekspor CSV (dibuka di Excel, pemisah titik koma) */
-    public function export()
-    {
-        $risks = $this->riskQueryForCurrentUser(request())->orderBy('code')->get();
-
-        return response()->streamDownload(function () use ($risks) {
-            $o = fopen('php://output', 'w');
-            fwrite($o, "\xEF\xBB\xBF");
-            fputcsv($o, ['Kode', 'Unit', 'Risk Owner', 'Sasaran', 'Risk Event', 'Risk Cause', 'Kategori', 'Sumber',
-                'Existing Control', 'L Inherent', 'I Inherent', 'Skor Inherent', 'L Residual', 'I Residual',
-                'Skor Residual', 'Level Residual', 'Opsi', 'Tindakan', 'PIC', 'Target'], ';');
-            foreach ($risks as $r) {
-                fputcsv($o, [$r->code, $r->user->name, $r->owner, $r->objective, $r->event, $r->cause,
-                    $r->category_name, $r->source, $r->control, $r->li, $r->ii, $r->inherent_score, $r->lr, $r->ir,
-                    $r->residual_score, Risk::level($r->residual_score)[0], $r->option, $r->action, $r->pic,
-                    optional($r->due)->format('Y-m-d')], ';');
-            }
-            fclose($o);
-        }, 'risk-register-itpln.csv', ['Content-Type' => 'text/csv']);
-    }
-
-    private function riskQueryForCurrentUser(Request $request): Builder
-    {
         $user = $request->user();
-        $query = Risk::with('user');
+        abort_unless(! $user->isAdmin() && $this->userOwnsRisk($user, $risk), 403);
 
-        if (! $user->isAdmin()) {
-            return $query->where('user_id', $user->id);
+        $period = $risk->riskPeriod ?? RiskPeriod::current();
+        $allowedByStatusOrUnlock = $period->isOpen() && (
+            in_array($risk->review_status, [Risk::REVIEW_REVISION, Risk::REVIEW_REJECTED], true)
+            || ($risk->is_unlocked && ! $risk->isLockedByApproval())
+        );
+
+        if (! $period->canEditPlanning($user->risk_unit_id) && ! $allowedByStatusOrUnlock) {
+            throw ValidationException::withMessages([
+                'period_lock' => 'Data Tahap 1 s/d 5 berstatus terkunci (read-only) pada fase atau periode ini. Ajukan pembukaan kunci ke Admin bila memerlukan koreksi.',
+            ]);
         }
 
-        $filters = $request->validate([
-            'unit_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('role', User::ROLE_UNIT)],
+        if ($risk->isLockedByApproval()) {
+            throw ValidationException::withMessages([
+                'period_lock' => 'Formulir risiko ini telah disahkan (Validasi Admin). Hubungi Admin untuk membuka kunci validasi jika ada koreksi.',
+            ]);
+        }
+
+        $beforeSnapshot = $risk->toArray();
+        $priorAdminNote = $risk->last_admin_note ?: $risk->review_note;
+
+        [$riskAttributes, $actionRows] = $this->validatedRiskData($request, $risk, $user, $period);
+
+        DB::transaction(function () use ($request, $risk, $riskAttributes, $actionRows, $beforeSnapshot, $priorAdminNote, $user): void {
+            $risk->fill($riskAttributes);
+
+            if ($request->hasFile('evidence_file')) {
+                $file = $request->file('evidence_file');
+                $risk->evidence_path = $file->store('evidences/' . $risk->id, config('filesystems.evidence_disk', 'public'));
+                $risk->evidence_original_name = $file->getClientOriginalName();
+            }
+
+            // Bagian C.1: Pertahankan catatan koreksi Admin sebelumnya secara permanen (last_admin_note)
+            if ($priorAdminNote) {
+                $risk->last_admin_note = $priorAdminNote;
+            }
+            $risk->review_status = Risk::REVIEW_PENDING;
+            $risk->review_note = null;
+            $risk->reviewed_by = null;
+            $risk->reviewed_at = null;
+            $risk->is_unlocked = false;
+            $risk->unlocked_until = null;
+            $risk->save();
+
+            $this->syncMitigationActions($risk, $actionRows);
+
+            $diff = RiskHistory::buildDiff($beforeSnapshot, $risk->fresh()->toArray());
+            RiskHistory::create([
+                'risk_id' => $risk->id,
+                'risk_unit_id' => $risk->risk_unit_id,
+                'actor_id' => $user->id,
+                'actor_role' => 'unit',
+                'action' => RiskHistory::ACTION_REVISED_BY_UNIT,
+                'review_status' => Risk::REVIEW_PENDING,
+                'note' => count($diff) > 0
+                    ? 'Unit mengirim ulang revisi (' . count($diff) . ' elemen diperbarui).'
+                    : 'Unit mengirim ulang formulir risiko untuk Validasi Admin.',
+                'changed_fields' => $diff,
+            ]);
+        });
+
+        // Bagian A.1: Notifikasi aksi pada lonceng Unit otomatis hilang setelah unit menyelesaikan revisi
+        SystemNotification::resolveUnitActionsForRisk($risk->id);
+
+        // Bagian A.2: Kirim notifikasi aksi hanya ke Admin
+        $unitName = $user->riskUnit?->name ?? $risk->riskUnit?->name ?? $user->name;
+        SystemNotification::create([
+            'for_admin' => true,
+            'sender_id' => $user->id,
+            'risk_id' => $risk->id,
+            'type' => 'submission',
+            'requires_action' => true,
+            'title' => 'Revisi Risk Register Masuk: ' . $unitName,
+            'message' => sprintf(
+                'Unit %s memperbarui entri risiko %s pada %s WIB dan mengajukan Validasi Admin ulang.',
+                $unitName,
+                $risk->code,
+                now()->format('d/m/Y H:i')
+            ),
+            'action_url' => route('risks.index', ['period_year' => $period->year, 'q' => $risk->code]),
         ]);
 
-        return $query->when($filters['unit_id'] ?? null, fn (Builder $query, $unitId) => $query->where('user_id', $unitId));
+        return redirect()->route('risks.index', ['period_year' => $period->year])
+            ->with('ok', 'Risiko ' . $risk->code . ' berhasil diperbarui dan dikirim ulang ke antrean Validasi Admin.')
+            ->with('saved_risk_ids', [$risk->id]);
+    }
+
+    public function updateMonitoring(Request $request, Risk $risk): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless(! $user->isAdmin() && $this->userOwnsRisk($user, $risk), 403);
+
+        $period = $risk->riskPeriod ?? RiskPeriod::current();
+        $canMonitor = $period->canEditMonitoring($user->risk_unit_id)
+            || ($period->isOpen() && $risk->is_unlocked && ! $risk->isLockedByApproval())
+            || ($period->isOpen() && $period->canEditPlanning($user->risk_unit_id));
+
+        if (! $canMonitor) {
+            return back()->withErrors([
+                'period_lock' => 'Sesi pengisian Monitoring sedang terkunci atau melewati batas waktu. Ajukan pembukaan kunci (Request Unlock) kepada Admin.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'status' => ['required', Rule::in(Risk::EXECUTION_STATUSES)],
+            'realization_pct' => ['required', 'integer', 'between:0,100'],
+            'next_review_date' => ['nullable', 'date'],
+            'monitoring_note' => ['nullable', 'string', 'max:2000'],
+            'approved_by_name' => ['nullable', 'string', 'max:255'],
+            'approved_at' => ['nullable', 'date'],
+            'evidence_file' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png', 'max:5120'],
+            'actions' => ['nullable', 'array'],
+            'actions.*.id' => ['nullable', 'integer'],
+            'actions.*.actual_months' => ['nullable', 'array'],
+            'actions.*.actual_months.*' => ['integer', 'between:1,12'],
+            'actions.*.realization_pct' => ['nullable', 'integer', 'between:0,100'],
+            'actions.*.monitoring_note' => ['nullable', 'string', 'max:1000'],
+            'actions.*.evidence_file' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png', 'max:5120'],
+        ]);
+
+        $beforeSnapshot = $risk->toArray();
+        $uploadedActionDocs = [];
+
+        DB::transaction(function () use ($request, $risk, $validated, $beforeSnapshot, $user, &$uploadedActionDocs): void {
+            if ($request->hasFile('evidence_file')) {
+                $file = $request->file('evidence_file');
+                $storedPath = $file->store('evidences/' . $risk->id, config('filesystems.evidence_disk', 'public'));
+                $risk->evidence_path = $storedPath;
+                $risk->evidence_original_name = $file->getClientOriginalName();
+            }
+
+            if (! empty($validated['actions'])) {
+                foreach ($validated['actions'] as $idx => $itemData) {
+                    $actionModel = isset($itemData['id'])
+                        ? $risk->mitigationActions()->whereKey($itemData['id'])->first()
+                        : null;
+                    if (! $actionModel) {
+                        continue;
+                    }
+
+                    $actualMonths = array_values(array_unique(array_map('intval', (array) ($itemData['actual_months'] ?? []))));
+                    sort($actualMonths);
+                    $actionModel->actual_months = $actualMonths;
+                    $actionModel->status = $validated['status'];
+                    if (isset($itemData['realization_pct'])) {
+                        $actionModel->realization_pct = (int) $itemData['realization_pct'];
+                    }
+                    if (array_key_exists('monitoring_note', $itemData)) {
+                        $actionModel->monitoring_note = $itemData['monitoring_note'];
+                    }
+                    if ($request->hasFile("actions.$idx.evidence_file")) {
+                        $aFile = $request->file("actions.$idx.evidence_file");
+                        $actionModel->evidence_path = $aFile->store('evidences/' . $risk->id, config('filesystems.evidence_disk', 'public'));
+                        $actionModel->evidence_original_name = $aFile->getClientOriginalName();
+                        $uploadedActionDocs[] = [
+                            'field' => 'action_evidence_' . $actionModel->sort_order,
+                            'label' => 'Bukti Dokumen Butir #' . $actionModel->sort_order,
+                            'before' => '(Sebelumnya)',
+                            'after' => $actionModel->evidence_original_name,
+                        ];
+                    }
+                    $actionModel->save();
+                }
+            }
+
+            $risk->status = $validated['status'];
+            $risk->realization_pct = (int) $validated['realization_pct'];
+            if (! empty($validated['next_review_date'])) {
+                $risk->next_review_date = $validated['next_review_date'];
+            }
+            $risk->monitoring_note = $validated['monitoring_note'] ?? $risk->monitoring_note;
+            $risk->approved_by_name = $validated['approved_by_name'] ?? $risk->approved_by_name;
+            $risk->approved_at = $validated['approved_at'] ?? $risk->approved_at;
+            $risk->review_status = Risk::REVIEW_PENDING;
+            $risk->save();
+
+            $diff = array_merge(
+                RiskHistory::buildDiff($beforeSnapshot, $risk->fresh()->toArray()),
+                $uploadedActionDocs
+            );
+
+            RiskHistory::create([
+                'risk_id' => $risk->id,
+                'risk_unit_id' => $risk->risk_unit_id,
+                'actor_id' => $user->id,
+                'actor_role' => 'unit',
+                'action' => $uploadedActionDocs !== [] || $request->hasFile('evidence_file')
+                    ? RiskHistory::ACTION_EVIDENCE_UPLOADED
+                    : RiskHistory::ACTION_MONITORING_UPDATED,
+                'review_status' => Risk::REVIEW_PENDING,
+                'note' => 'Pembaruan realisasi monitoring (' . $risk->realization_pct . '%) dan dokumen evidence.',
+                'changed_fields' => $diff,
+            ]);
+        });
+
+        // Bagian A.4: Pembaruan monitoring pasif tidak dikirim ke lonceng notifikasi; pemantauan difokuskan langsung pada Dashboard/Monitoring
+        // Namun bila unit sebelumnya diminta revisi atas risiko ini, selesaikan notifikasi aksi milik unit
+        SystemNotification::resolveUnitActionsForRisk($risk->id);
+
+        return redirect()->route('risks.index', ['period_year' => $period->year, 'view_tab' => 'monitoring'])
+            ->with('ok', 'Laporan monitoring & bukti pelaksanaan untuk ' . $risk->code . ' berhasil disimpan.');
+    }
+
+    public function downloadEvidence(Request $request, Risk $risk, ?RiskMitigationAction $action = null): StreamedResponse
+    {
+        $user = $request->user();
+        abort_unless($user->isAdmin() || $this->userOwnsRisk($user, $risk), 403);
+
+        $path = $action ? $action->evidence_path : $risk->evidence_path;
+        $name = $action ? $action->evidence_original_name : $risk->evidence_original_name;
+
+        $disk = config('filesystems.evidence_disk', 'public');
+        abort_if(! $path || ! Storage::disk($disk)->exists($path), 404, 'Berkas bukti pelaksanaan tidak ditemukan.');
+
+        if ($request->boolean('view')) {
+            return Storage::disk($disk)->response($path, $name ?: basename($path));
+        }
+
+        return Storage::disk($disk)->download($path, $name ?: basename($path));
+    }
+
+    public function review(Request $request, Risk $risk): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        $status = $request->input('review_status');
+        $requiresReviewNote = in_array($status, [Risk::REVIEW_REVISION, Risk::REVIEW_REJECTED], true)
+            || ($status === Risk::REVIEW_APPROVED && Risk::isOutsideAppetite((int) $risk->lr, (int) $risk->ir));
+
+        $data = $request->validate([
+            'review_status' => ['required', Rule::in([Risk::REVIEW_REVISION, Risk::REVIEW_APPROVED, Risk::REVIEW_REJECTED])],
+            'review_note' => [$requiresReviewNote ? 'required' : 'nullable', 'string', 'max:2000'],
+        ], [
+            'review_note.required' => match ($status) {
+                Risk::REVIEW_REVISION => 'Catatan koreksi Admin wajib diisi agar unit mengetahui poin perbaikan.',
+                Risk::REVIEW_REJECTED => 'Alasan penolakan Admin wajib diisi agar unit mengetahui dasar pengajuan belum diterima.',
+                default => 'Justifikasi penerimaan wajib diisi untuk menyetujui risiko yang berada di luar batas Risk Appetite.',
+            },
+        ]);
+
+        $risk->review_status = $data['review_status'];
+        $risk->review_note = $data['review_note'] ?? null;
+        if (! empty($data['review_note'])) {
+            $risk->last_admin_note = $data['review_note'];
+        }
+        $risk->reviewed_by = $request->user()->id;
+        $risk->reviewed_at = now();
+        if ($data['review_status'] === Risk::REVIEW_APPROVED) {
+            $risk->is_unlocked = false;
+            $risk->unlocked_until = null;
+        }
+        $risk->save();
+
+        // Bagian C.1: Simpan catatan evaluasi & koreksi Admin secara permanen pada Audit Trail
+        RiskHistory::create([
+            'risk_id' => $risk->id,
+            'risk_unit_id' => $risk->risk_unit_id,
+            'actor_id' => $request->user()->id,
+            'actor_role' => 'admin',
+            'action' => match ($risk->review_status) {
+                Risk::REVIEW_APPROVED => RiskHistory::ACTION_APPROVED,
+                Risk::REVIEW_REJECTED => RiskHistory::ACTION_REJECTED,
+                default => RiskHistory::ACTION_REVISION_REQUESTED,
+            },
+            'review_status' => $risk->review_status,
+            'note' => $risk->review_note ?: 'Disetujui dan disahkan melalui Validasi Admin.',
+            'changed_fields' => [],
+        ]);
+
+        // Bagian A.1: Setelah Admin mengeksekusi validasi, notifikasi pengajuan otomatis hilang dari lonceng Admin
+        SystemNotification::resolveAdminActionsForRisk($risk->id);
+
+        [$notifType, $requiresAction, $notifTitle, $notifMsg] = match ($risk->review_status) {
+            Risk::REVIEW_APPROVED => [
+                'approved',
+                false,
+                'Validasi Admin Disetujui: ' . $risk->code,
+                'Pengajuan risiko ' . $risk->code . ' telah divalidasi dan disahkan oleh Admin.' . ($risk->review_note ? ' Catatan Admin: ' . $risk->review_note : ''),
+            ],
+            Risk::REVIEW_REJECTED => [
+                'rejected',
+                true,
+                'Pengajuan Risiko Ditolak Admin: ' . $risk->code,
+                'Pengajuan risiko ' . $risk->code . ' belum dapat diterima. Alasan Admin: ' . $risk->review_note,
+            ],
+            default => [
+                'revision',
+                true,
+                'Catatan Koreksi Admin (Perlu Revisi): ' . $risk->code,
+                'Pengajuan risiko ' . $risk->code . ' memerlukan perbaikan. Catatan Admin: ' . $risk->review_note,
+            ],
+        };
+
+        // Bagian A.3: Privat hanya masuk ke unit kerja tujuan
+        SystemNotification::create([
+            'recipient_user_id' => $risk->user_id,
+            'recipient_risk_unit_id' => $risk->risk_unit_id,
+            'for_admin' => false,
+            'sender_id' => $request->user()->id,
+            'risk_id' => $risk->id,
+            'type' => $notifType,
+            'requires_action' => $requiresAction,
+            'title' => $notifTitle,
+            'message' => $notifMsg,
+            'action_url' => route('risks.index', ['period_year' => $risk->riskPeriod?->year, 'q' => $risk->code]),
+        ]);
+
+        $message = match ($risk->review_status) {
+            Risk::REVIEW_APPROVED => 'Risiko ' . $risk->code . ' disetujui (Validasi Admin).',
+            Risk::REVIEW_REJECTED => 'Risiko ' . $risk->code . ' ditolak dan pemberitahuan privat telah dikirim ke unit kerja.',
+            default => 'Risiko ' . $risk->code . ' dikembalikan ke unit kerja untuk revisi.',
+        };
+
+        return redirect()->route('risks.index', ['period_year' => $risk->riskPeriod?->year])->with('ok', $message);
+    }
+
+    public function unlock(Request $request, Risk $risk): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        $data = $request->validate([
+            'review_note' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $note = trim((string) ($data['review_note'] ?? ''))
+            ?: 'Kunci formulir dibuka kembali oleh Admin (Perlu Revisi) untuk koreksi data.';
+
+        $risk->update([
+            'review_status' => Risk::REVIEW_REVISION,
+            'review_note' => $note,
+            'last_admin_note' => $note,
+            'is_unlocked' => true,
+            'unlocked_until' => now()->addDays(7),
+            'reviewed_by' => $request->user()->id,
+            'reviewed_at' => now(),
+        ]);
+
+        RiskHistory::create([
+            'risk_id' => $risk->id,
+            'risk_unit_id' => $risk->risk_unit_id,
+            'actor_id' => $request->user()->id,
+            'actor_role' => 'admin',
+            'action' => RiskHistory::ACTION_UNLOCKED,
+            'review_status' => Risk::REVIEW_REVISION,
+            'note' => $note,
+            'changed_fields' => [],
+        ]);
+
+        SystemNotification::resolveAdminActionsForRisk($risk->id);
+
+        SystemNotification::create([
+            'recipient_user_id' => $risk->user_id,
+            'recipient_risk_unit_id' => $risk->risk_unit_id,
+            'for_admin' => false,
+            'sender_id' => $request->user()->id,
+            'risk_id' => $risk->id,
+            'type' => 'unlocked',
+            'requires_action' => true,
+            'title' => 'Buka Kunci Formulir (Perlu Revisi): ' . $risk->code,
+            'message' => $note,
+            'action_url' => route('risks.edit', $risk),
+        ]);
+
+        return redirect()->route('risks.index', ['period_year' => $risk->riskPeriod?->year])
+            ->with('ok', 'Validasi Admin untuk ' . $risk->code . ' dibuka kembali dan catatan koreksi tersimpan pada riwayat audit.');
+    }
+
+    public function requestUnlock(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless(! $user->isAdmin(), 403);
+
+        $data = $request->validate([
+            'risk_period_id' => ['required', 'integer', 'exists:risk_periods,id'],
+            'phase' => ['required', Rule::in([RiskPeriod::PHASE_PLANNING, RiskPeriod::PHASE_MONITORING])],
+            'risk_id' => ['nullable', 'integer', 'exists:risks,id'],
+            'reason' => ['required', 'string', 'max:1500'],
+        ], [
+            'reason.required' => 'Tuliskan alasan keterlambatan atau kebutuhan perubahan data untuk ditinjau Admin.',
+        ]);
+
+        $period = RiskPeriod::findOrFail((int) $data['risk_period_id']);
+        $unitId = $user->risk_unit_id ?? RiskUnit::query()->value('id');
+
+        $unlock = UnlockRequest::create([
+            'risk_period_id' => $period->id,
+            'risk_unit_id' => $unitId,
+            'user_id' => $user->id,
+            'risk_id' => $data['risk_id'] ?? null,
+            'phase' => $data['phase'],
+            'reason' => $data['reason'],
+            'status' => UnlockRequest::STATUS_PENDING,
+        ]);
+
+        $unitName = $user->riskUnit?->name ?? $user->name;
+        SystemNotification::create([
+            'for_admin' => true,
+            'sender_id' => $user->id,
+            'risk_id' => $unlock->risk_id,
+            'type' => 'unlock_request',
+            'requires_action' => true,
+            'title' => 'Permohonan Buka Kunci (Unlock): ' . $unitName,
+            'message' => sprintf(
+                'Unit %s mengajukan pembukaan kunci fase %s periode %d. Alasan: %s',
+                $unitName,
+                $data['phase'] === 'monitoring' ? 'Monitoring' : 'Perencanaan',
+                $period->year,
+                $data['reason']
+            ),
+            'action_url' => route('admin.governance.index', ['tab' => 'periods']),
+        ]);
+
+        return back()->with('ok', 'Permohonan pembukaan kunci telah dikirim secara real-time kepada Admin.');
+    }
+
+    /**
+     * @return array{0: array<string, mixed>, 1: array<int, array<string, mixed>>}
+     */
+    private function validatedRiskData(Request $request, ?Risk $risk, User $user, RiskPeriod $period): array
+    {
+        $data = $request->only([
+            'category', 'risk_category_id', 'risk_unit_id', 'risk_objective_id',
+            'ss_code', 'sk_code', 'objective', 'objective_code', 'kpi_indicator', 'work_program',
+            'owner', 'related_unit', 'raci_r', 'raci_a', 'raci_c', 'raci_i',
+            'event', 'cause', 'impact_desc', 'source',
+            'control_availability', 'control_adequacy', 'control_execution', 'control',
+            'li', 'ii', 'lr', 'ir', 'lt', 'it', 'option', 'action', 'pic', 'due',
+            'start_date', 'monitoring_media', 'monitoring_frequency',
+            'status', 'realization_pct', 'next_review_date', 'monitoring_note',
+            'approved_by_name', 'approved_at',
+        ]);
+
+        if ($request->filled('risk_unit_id')) {
+            $data['risk_unit_id'] = $user->risk_unit_id && ! $request->boolean('_allow_custom_unit')
+                ? ($risk?->risk_unit_id ?? $user->risk_unit_id)
+                : $request->input('risk_unit_id');
+        } elseif ($user->risk_unit_id) {
+            $data['risk_unit_id'] = $risk?->risk_unit_id ?? $user->risk_unit_id;
+        }
+
+        // Sinkronisasi Kategori Risiko Dinamis
+        $catModel = null;
+        if (! empty($data['risk_category_id'])) {
+            $catModel = RiskCategory::find($data['risk_category_id']);
+        } elseif (! empty($data['category'])) {
+            $catModel = RiskCategory::where('sort_order', (int) $data['category'])->first()
+                ?? RiskCategory::find((int) $data['category']);
+        }
+        if ($catModel) {
+            $data['risk_category_id'] = $catModel->id;
+            $data['category'] = $catModel->sort_order ?: 1;
+        }
+
+        // Bagian D.2, D.3, D.4, D.5: SS 01..08, SK berjenjang (SS01-SK01), 2C teks bebas, 2D teks bebas (RKA)
+        $objectiveModel = null;
+        if (! empty($data['risk_objective_id'])) {
+            $objectiveModel = RiskObjective::find($data['risk_objective_id']);
+        } elseif (! empty($data['sk_code'])) {
+            $objectiveModel = RiskObjective::where('sk_code', $data['sk_code'])->first();
+        }
+
+        if ($objectiveModel) {
+            $data['risk_objective_id'] = $objectiveModel->id;
+            $data['ss_code'] = ! empty($data['ss_code']) ? $data['ss_code'] : ($objectiveModel->ss_code ?: 'SS 01');
+            $data['sk_code'] = ! empty($data['sk_code']) ? $data['sk_code'] : ($objectiveModel->sk_code ?: $objectiveModel->code);
+            $data['objective_code'] = $data['sk_code'];
+            $data['objective'] = ! empty($data['objective']) ? $data['objective'] : $objectiveModel->name;
+            $data['kpi_indicator'] = ! empty($data['kpi_indicator']) ? $data['kpi_indicator'] : $objectiveModel->kpi_indicator;
+        } else {
+            $data['ss_code'] = ! empty($data['ss_code']) ? $data['ss_code'] : ($risk?->ss_code ?? 'SS 01');
+            $data['sk_code'] = ! empty($data['sk_code']) ? $data['sk_code'] : ($data['objective_code'] ?? $risk?->sk_code ?? 'SS01-SK01');
+            $data['objective_code'] = $data['sk_code'];
+            $data['objective'] = ! empty($data['objective']) ? $data['objective'] : (RiskObjective::SS_CATALOG[$data['ss_code']] ?? 'Sasaran Strategis ' . $data['ss_code']);
+            $data['kpi_indicator'] = ! empty($data['kpi_indicator']) ? $data['kpi_indicator'] : ($risk?->kpi_indicator ?? 'Terjaganya sasaran kinerja layanan unit');
+        }
+
+        $data['work_program'] = ! empty($data['work_program']) ? trim((string) $data['work_program']) : ($risk?->work_program ?? 'Program kerja RKA unit kerja');
+        $data['related_unit'] = ! empty($data['related_unit']) ? $data['related_unit'] : ($risk?->related_unit ?? 'Internal Unit Sendiri');
+        $data['source'] = ! empty($data['source']) ? $data['source'] : 'Internal';
+
+        // Matriks RACI (Bagian D.8)
+        $unitObj = ! empty($data['risk_unit_id']) ? RiskUnit::find($data['risk_unit_id']) : null;
+        $defaultOwner = $data['owner'] ?? ($unitObj?->head_title ?? 'Kepala Bagian Unit');
+        $data['raci_r'] = ! empty($data['raci_r']) ? trim((string) $data['raci_r']) : ($risk?->raci_r ?? $defaultOwner);
+        $data['raci_a'] = ! empty($data['raci_a']) ? trim((string) $data['raci_a']) : ($risk?->raci_a ?? ($unitObj?->head_title ?? $defaultOwner));
+        $data['raci_c'] = ! empty($data['raci_c']) ? trim((string) $data['raci_c']) : ($risk?->raci_c ?? ($data['related_unit'] ?: 'Unit Terkait'));
+        $data['raci_i'] = ! empty($data['raci_i']) ? trim((string) $data['raci_i']) : ($risk?->raci_i ?? 'Pimpinan Institusi / Admin');
+
+        // Normalisasi Strategi Risk Treatment (Bagian E.1: Avoiding, Reducing, Transferring, Accepting, Sharing)
+        $data['option'] = Risk::normalizeOption($request->input('option', 'Reducing'));
+        $data['monitoring_media'] = ! empty($data['monitoring_media'])
+            ? trim((string) $data['monitoring_media'])
+            : ($risk?->monitoring_media ?? 'Rapat Evaluasi Triwulan & Laporan Unit');
+        $data['monitoring_frequency'] = ! empty($data['monitoring_frequency'])
+            ? $data['monitoring_frequency']
+            : ($risk?->monitoring_frequency ?? 'Triwulan');
+
+        $statusMap = [
+            'Rencana' => Risk::STATUS_NOT_STARTED,
+            'On Progress' => Risk::STATUS_ON_GOING,
+            'Selesai' => Risk::STATUS_COMPLETED,
+        ];
+        $rawStatus = $request->input('status', Risk::STATUS_NOT_STARTED);
+        $data['status'] = $statusMap[$rawStatus] ?? $rawStatus;
+
+        $data['control_availability'] = $request->filled('control_availability') ? $request->input('control_availability') : 'Ada (Formal)';
+        $data['control_adequacy'] = $request->filled('control_adequacy') ? $request->input('control_adequacy') : 'Memadai';
+        $data['control_execution'] = $data['control_availability'] === 'Tidak Ada'
+            ? 0
+            : ($request->filled('control_execution') ? (int) $request->input('control_execution') : 100);
+        $data['control_execution_status'] = ((int) $data['control_execution'] === 0)
+            ? 'Tidak Dijalankan / Belum Dijalankan'
+            : 'Dijalankan';
+
+        $liVal = is_numeric($data['li'] ?? null) ? (int) $data['li'] : null;
+        $iiVal = is_numeric($data['ii'] ?? null) ? (int) $data['ii'] : null;
+        $requiresResidual = ($liVal && $iiVal) ? Risk::requiresResidualAssessment($liVal, $iiVal) : true;
+        if (! $requiresResidual && $liVal && $iiVal && ! $request->boolean('_force_manual_residual')) {
+            if (! $request->filled('lr')) {
+                $data['lr'] = $liVal;
+            }
+            if (! $request->filled('ir')) {
+                $data['ir'] = $iiVal;
+            }
+            $data['residual_skipped'] = ((int) $data['lr'] === $liVal && (int) $data['ir'] === $iiVal);
+        } else {
+            $data['residual_skipped'] = false;
+        }
+
+        $data['lt'] = $request->filled('lt') ? $request->input('lt') : ($data['lr'] ?? null);
+        $data['it'] = $request->filled('it') ? $request->input('it') : ($data['ir'] ?? null);
+
+        // Rencana Perlakuan & Butir Tindakan Dinamis
+        $rawActions = $request->input('mitigation_actions');
+        $actionRows = [];
+        if (is_array($rawActions)) {
+            foreach ($rawActions as $item) {
+                $desc = trim((string) (is_array($item) ? ($item['description'] ?? '') : $item));
+                if ($desc !== '') {
+                    $actionRows[] = [
+                        'id' => is_array($item) ? ($item['id'] ?? null) : null,
+                        'description' => $desc,
+                        'pic' => is_array($item) && ! empty($item['pic']) ? trim((string) $item['pic']) : ($data['pic'] ?? null),
+                        'target_months' => is_array($item) && ! empty($item['target_months']) && is_array($item['target_months'])
+                            ? array_values(array_unique(array_map('intval', $item['target_months'])))
+                            : null,
+                    ];
+                }
+            }
+        }
+        if ($actionRows !== []) {
+            $joinedActions = implode("\n", array_map(fn ($r, $i) => ($i + 1) . '. ' . $r['description'], $actionRows, array_keys($actionRows)));
+            $data['action'] = ! empty($data['action']) ? trim((string) $data['action']) : $joinedActions;
+        } elseif (! empty($data['action'])) {
+            $lines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $data['action']) ?: [])));
+            foreach ($lines as $line) {
+                $actionRows[] = [
+                    'id' => null,
+                    'description' => preg_replace('/^\d+\.\s*/', '', $line),
+                    'pic' => $data['pic'] ?? null,
+                    'target_months' => null,
+                ];
+            }
+        }
+
+        $data['realization_pct'] = $request->filled('realization_pct')
+            ? (int) $request->input('realization_pct')
+            : ($data['status'] === Risk::STATUS_COMPLETED ? 100 : ($data['status'] === Risk::STATUS_ON_GOING ? 50 : 0));
+        $data['next_review_date'] = $request->filled('next_review_date')
+            ? $request->input('next_review_date')
+            : ($period->monitoring_deadline?->toDateString() ?? today()->addMonths(3)->toDateString());
+        $data['approved_by_name'] = $request->filled('approved_by_name') ? $request->input('approved_by_name') : null;
+        $data['approved_at'] = $request->filled('approved_at') ? $request->input('approved_at') : null;
+
+        $validator = Validator::make($data, [
+            'risk_category_id' => ['required', Rule::exists('risk_categories', 'id')->where(function ($q) use ($risk) {
+                $q->where('is_active', true);
+                if ($risk?->risk_category_id) {
+                    $q->orWhere('id', $risk->risk_category_id);
+                }
+            })],
+            'category' => ['required', 'integer', 'min:1'],
+            'risk_unit_id' => ['required', Rule::exists('risk_units', 'id')->where(function ($query) use ($risk): void {
+                $query->where('is_active', true);
+                if ($risk?->risk_unit_id) {
+                    $query->orWhere('id', $risk->risk_unit_id);
+                }
+            })],
+            'risk_objective_id' => ['nullable', 'integer', 'exists:risk_objectives,id'],
+            'ss_code' => ['required', 'string', 'max:20'],
+            'sk_code' => ['required', 'string', 'max:40'],
+            'objective' => ['required', 'string'],
+            'objective_code' => ['required', 'string', 'max:60'],
+            'kpi_indicator' => ['required', 'string', 'max:255'],
+            'work_program' => ['required', 'string', 'max:500'],
+            'owner' => ['required', 'string', 'max:255'],
+            'related_unit' => ['required', 'string', 'max:255'],
+            'raci_r' => ['required', 'string', 'max:255'],
+            'raci_a' => ['required', 'string', 'max:255'],
+            'raci_c' => ['required', 'string', 'max:255'],
+            'raci_i' => ['required', 'string', 'max:255'],
+            'event' => ['required', 'string'],
+            'cause' => ['required', 'string'],
+            'impact_desc' => ['required', 'string'],
+            'source' => ['required', Rule::in(['Internal', 'Eksternal'])],
+            'control_availability' => ['required', Rule::in(Risk::CONTROL_AVAILABILITY)],
+            'control_adequacy' => ['required', Rule::in(Risk::CONTROL_ADEQUACY)],
+            'control_execution' => ['required', 'integer', 'between:0,100'],
+            'control_execution_status' => ['required', 'string', 'max:60'],
+            'control' => ['required', 'string'],
+            'li' => ['required', 'integer', 'between:1,5'],
+            'ii' => ['required', 'integer', 'between:1,5'],
+            'lr' => ['required', 'integer', 'between:1,5'],
+            'ir' => ['required', 'integer', 'between:1,5'],
+            'residual_skipped' => ['required', 'boolean'],
+            'lt' => ['required', 'integer', 'between:1,5'],
+            'it' => ['required', 'integer', 'between:1,5'],
+            'option' => ['required', Rule::in(array_keys(Risk::TREATMENT_OPTIONS))],
+            'action' => ['required_if:option,Avoiding,Reducing,Transferring,Sharing', 'nullable', 'string'],
+            'pic' => ['required_if:option,Avoiding,Reducing,Transferring,Sharing', 'nullable', 'string', 'max:255'],
+            'due' => ['required_if:option,Avoiding,Reducing,Transferring,Sharing', 'nullable', 'date', 'after_or_equal:start_date'],
+            'start_date' => ['nullable', 'date'],
+            'monitoring_media' => ['required', 'string', 'max:255'],
+            'monitoring_frequency' => ['required', Rule::in(Risk::MONITORING_FREQUENCIES)],
+            'next_review_date' => ['required', 'date'],
+            'monitoring_note' => ['nullable', 'string', 'max:2000'],
+            'status' => ['required', Rule::in(Risk::EXECUTION_STATUSES)],
+            'realization_pct' => ['required', 'integer', 'between:0,100'],
+            'approved_by_name' => ['nullable', 'string', 'max:255'],
+            'approved_at' => ['nullable', 'date'],
+        ], [
+            'risk_category_id.required' => 'Nomor 4 Kategori Risiko (KR) wajib dipilih.',
+            'risk_unit_id.required' => 'Nomor 1 Unit Kerja wajib dipilih dari direktori aktif.',
+            'ss_code.required' => 'Kode Sasaran Strategis (SS 01 s/d SS 08) wajib dipilih.',
+            'sk_code.required' => 'Kode Sasaran Kinerja (SK) wajib dipilih.',
+            'kpi_indicator.required' => 'Indikator Kinerja Sasaran (2C) wajib diisi.',
+            'work_program.required' => 'Program Kerja RKA (2D) wajib diisi.',
+            'event.required' => 'Nomor 3 Peristiwa Risiko wajib diisi.',
+            'cause.required' => 'Nomor 5 Penyebab Risiko wajib diisi.',
+            'source.required' => 'Nomor 6 Sumber Risiko wajib dipilih.',
+            'impact_desc.required' => 'Nomor 7 Dampak / Konsekuensi (Risk Impact) wajib diisi.',
+            'owner.required' => 'Nomor 8A Pemilik Risiko wajib diisi.',
+            'related_unit.required' => 'Nomor 8B Unit Kerja Terkait wajib dipilih.',
+            'action.required_if' => 'Rencana perlakuan / tindakan mitigasi wajib diisi untuk strategi yang dipilih.',
+            'pic.required_if' => 'PIC Penanggung Jawab Pelaksanaan wajib dipilih.',
+            'due.required_if' => 'Target waktu selesai wajib diisi.',
+            'control.required' => 'Uraian Existing Control (Pengendalian yang Ada) wajib diisi.',
+            'status.required' => 'Status keseluruhan risiko wajib dipilih.',
+        ]);
+
+        if ($request->hasFile('evidence_file')) {
+            $request->validate([
+                'evidence_file' => ['file', 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png', 'max:5120'],
+            ]);
+        }
+
+        $validator->after(function ($validator) use ($data): void {
+            $li = $data['li'] ?? null;
+            $ii = $data['ii'] ?? null;
+            $lr = $data['lr'] ?? null;
+            $ir = $data['ir'] ?? null;
+            $lt = $data['lt'] ?? null;
+            $it = $data['it'] ?? null;
+
+            if (is_numeric($li) && is_numeric($lr) && (int) $lr > (int) $li) {
+                $validator->errors()->add('lr', 'Likelihood residual tidak boleh lebih besar dari likelihood inherent.');
+            }
+            if (is_numeric($ii) && is_numeric($ir) && (int) $ir > (int) $ii) {
+                $validator->errors()->add('ir', 'Impact residual tidak boleh lebih besar dari impact inherent.');
+            }
+            if (is_numeric($lr) && is_numeric($lt) && (int) $lt > (int) $lr) {
+                $validator->errors()->add('lt', 'Likelihood Skor Risk After Mitigation tidak boleh lebih besar dari likelihood residual.');
+            }
+            if (is_numeric($ir) && is_numeric($it) && (int) $it > (int) $ir) {
+                $validator->errors()->add('it', 'Impact Skor Risk After Mitigation tidak boleh lebih besar dari impact residual.');
+            }
+        });
+
+        $validated = $validator->validate();
+        if (($validated['option'] ?? null) === 'Accepting') {
+            $validated['action'] = ($validated['action'] ?? null) ?: null;
+            $validated['pic'] = ($validated['pic'] ?? null) ?: null;
+            $validated['due'] = ($validated['due'] ?? null) ?: null;
+        }
+
+        $defaultTargetMonths = Risk::computeTargetMonths($validated['start_date'] ?? null, $validated['due'] ?? null);
+        foreach ($actionRows as &$row) {
+            $row['pic'] = $row['pic'] ?: ($validated['pic'] ?? $validated['owner']);
+            $row['target_months'] = $row['target_months'] ?: $defaultTargetMonths;
+        }
+        unset($row);
+
+        return [$validated, $actionRows];
+    }
+
+    private function syncMitigationActions(Risk $risk, array $actionRows): void
+    {
+        $existingById = $risk->mitigationActions()->get()->keyBy('id');
+        $keptIds = [];
+
+        foreach ($actionRows as $idx => $row) {
+            $existing = ! empty($row['id']) ? $existingById->get((int) $row['id']) : null;
+            if ($existing) {
+                $existing->update([
+                    'sort_order' => $idx + 1,
+                    'description' => $row['description'],
+                    'pic' => $row['pic'],
+                    'target_months' => $row['target_months'],
+                ]);
+                $keptIds[] = $existing->id;
+            } else {
+                $created = $risk->mitigationActions()->create([
+                    'sort_order' => $idx + 1,
+                    'description' => $row['description'],
+                    'pic' => $row['pic'],
+                    'target_months' => $row['target_months'],
+                    'actual_months' => [],
+                    'status' => $risk->status ?: Risk::STATUS_NOT_STARTED,
+                    'realization_pct' => (int) ($risk->realization_pct ?? 0),
+                ]);
+                $keptIds[] = $created->id;
+            }
+        }
+
+        if ($keptIds === []) {
+            $risk->mitigationActions()->delete();
+        } else {
+            $risk->mitigationActions()->whereNotIn('id', $keptIds)->delete();
+        }
+    }
+
+    public function destroy(Request $request, Risk $risk)
+    {
+        $user = $request->user();
+        abort_unless(! $user->isAdmin() && $this->userOwnsRisk($user, $risk), 403);
+        abort_if($risk->isLockedByApproval(), 403, 'Risiko yang telah disahkan tidak dapat dihapus.');
+
+        $year = $risk->riskPeriod?->year;
+        $risk->delete();
+
+        return redirect()->route('risks.index', ['period_year' => $year])->with('ok', 'Risiko dihapus dari Buku Unit.');
+    }
+
+    public function exportExcel(Request $request, RiskRegisterSpreadsheet $spreadsheet): Response
+    {
+        $period = $this->resolveSelectedPeriod($request);
+        $risks = $this->riskQueryForCurrentUser($request, $period)->get();
+        $label = $request->user()->isAdmin()
+            ? 'Seluruh Unit Kerja ITPLN (Periode ' . $period->year . ')'
+            : ($request->user()->riskUnit?->name ?? $request->user()->name);
+
+        $binary = $spreadsheet->generate($risks, false, $label, $period->year);
+        $filename = 'report-manajemen-risiko-itpln-' . $period->year . '.xlsx';
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Cache-Control' => 'max-age=0',
+        ]);
+    }
+
+    public function exportBlankTemplate(Request $request, RiskRegisterSpreadsheet $spreadsheet): Response
+    {
+        $period = $this->resolveSelectedPeriod($request);
+        if ($request->user()->isAdmin() && ! $request->boolean('blank')) {
+            $risks = $this->riskQueryForCurrentUser($request, $period)->get();
+            if ($risks->isNotEmpty()) {
+                return $this->exportExcel($request, $spreadsheet);
+            }
+        }
+
+        $binary = $spreadsheet->generate(collect(), true, 'Template Output Kosong Panduan ' . $period->year, $period->year);
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition' => 'attachment; filename="template-risk-register-itpln-' . $period->year . '.xlsx"',
+            'Cache-Control' => 'max-age=0',
+        ]);
+    }
+
+    public function printPdf(Request $request)
+    {
+        $period = $this->resolveSelectedPeriod($request);
+        $risks = $this->riskQueryForCurrentUser($request, $period)
+            ->get()
+            ->sortBy([
+                fn (Risk $a, Risk $b) => strcmp($a->category_code, $b->category_code),
+                fn (Risk $a, Risk $b) => strcmp($a->riskUnit?->name ?? '', $b->riskUnit?->name ?? ''),
+            ])
+            ->values();
+
+        $isAdmin = $request->user()->isAdmin();
+        $totalRisks = $risks->count();
+
+        return view('risks.pdf', [
+            'risks' => $risks,
+            'selectedPeriod' => $period,
+            'isAdmin' => $isAdmin,
+            'totalRisks' => $totalRisks,
+            'completedRisks' => $risks->filter(fn (Risk $r) => $r->isCompletedStatus())->count(),
+            'outsideAppetiteRisks' => $risks->filter(fn (Risk $r) => Risk::isOutsideAppetite((int) $r->lr, (int) $r->ir))->count(),
+            'approvedRisks' => $risks->where('review_status', Risk::REVIEW_APPROVED)->count(),
+            'avgInherent' => $totalRisks > 0 ? round($risks->avg(fn (Risk $r) => $r->inherent_score), 1) : 0.0,
+            'avgResidual' => $totalRisks > 0 ? round($risks->avg(fn (Risk $r) => $r->residual_score), 1) : 0.0,
+            'avgTarget' => $totalRisks > 0 ? round($risks->avg(fn (Risk $r) => $r->target_score), 1) : 0.0,
+            'scopeLabel' => $isAdmin
+                ? 'Konsolidasi Seluruh Unit Kerja ITPLN (' . $period->year . ')'
+                : ($request->user()->riskUnit?->name ?? $request->user()->name),
+            'autoPrint' => ! $request->boolean('preview'),
+        ]);
+    }
+
+    public function export(Request $request)
+    {
+        $period = $this->resolveSelectedPeriod($request);
+        $risks = $this->riskQueryForCurrentUser($request, $period)
+            ->get()
+            ->sortBy([
+                fn (Risk $a, Risk $b) => strcmp($a->category_code, $b->category_code),
+                fn (Risk $a, Risk $b) => strcmp($a->riskUnit?->name ?? '', $b->riskUnit?->name ?? ''),
+            ])
+            ->values();
+
+        return response()->streamDownload(function () use ($risks, $period) {
+            $o = fopen('php://output', 'w');
+            fwrite($o, "\xEF\xBB\xBF");
+            fputcsv($o, [
+                'Tahun', 'Kode', '1. Unit Kerja', '2A. Sasaran Strategis (SS)', '2B. Sasaran Kinerja (SK)', '2C. Indikator Kinerja Sasaran', '2D. Program Kerja (RKA)',
+                '3. Peristiwa Risiko', '4. Kategori Risiko (KR)', '5. Penyebab Risiko', '6. Sumber Risiko', '7. Dampak (Risk Impact)',
+                '8A. Pemilik Risiko', '8B. Unit Kerja Terkait', 'RACI (R)', 'RACI (A)', 'RACI (C)', 'RACI (I)',
+                'Kemungkinan Inheren', 'Dampak Inheren', 'Skor Inheren', 'Level Inheren',
+                'Keberadaan Kontrol', 'Kecukupan Kontrol', 'Pelaksanaan Kontrol (%)', 'Status Kontrol', 'Uraian Pengendalian',
+                'Kemungkinan Residual', 'Dampak Residual', 'Skor Residual', 'Level Residual', 'Appetite Residual (SK-6)',
+                'Strategi Risk Treatment', 'Rencana Perlakuan', 'PIC', 'Tanggal Mulai', 'Target Selesai', 'Media Pemantauan', 'Frekuensi Pemantauan', 'Status Keseluruhan Risiko',
+                'Target Kemungkinan', 'Target Dampak', 'Skor Risk After Mitigation', 'Level Target',
+                'Realisasi (%)', 'Bukti Dokumen (Evidence)', 'Catatan Monitoring',
+                'Status Validasi Admin', 'Catatan Koreksi Admin', 'Validator (Admin)', 'Waktu Validasi',
+            ], ';');
+
+            foreach ($risks as $r) {
+                $docNames = collect([$r->evidence_original_name])
+                    ->merge($r->mitigationActions->pluck('evidence_original_name'))
+                    ->filter()
+                    ->implode(', ');
+
+                fputcsv($o, [
+                    $period->year, $r->code, $r->riskUnit?->name, $r->ss_code, $r->sk_code ?: $r->objective_code, $r->kpi_indicator, $r->work_program,
+                    $r->event, $r->category_name, $r->cause, $r->source, $r->impact_desc,
+                    $r->owner, $r->related_unit, $r->raci_r, $r->raci_a, $r->raci_c, $r->raci_i,
+                    $r->li, $r->ii, $r->inherent_score, Risk::level($r->inherent_score)[0],
+                    $r->control_availability ?? 'Ada (Formal)', $r->control_adequacy ?? 'Memadai', $r->control_execution ?? 100, $r->control_execution_status ?? 'Dijalankan', $r->control,
+                    $r->lr, $r->ir, $r->residual_score, Risk::level($r->residual_score)[0], Risk::matrixCode((int) $r->lr, (int) $r->ir) . ' - ' . $r->residual_appetite,
+                    $r->option, $r->action, $r->pic, optional($r->start_date)->format('d/m/Y'), optional($r->due)->format('d/m/Y'), $r->monitoring_media, $r->monitoring_frequency, $r->status,
+                    $r->target_likelihood, $r->target_impact, $r->target_score, Risk::level($r->target_score)[0],
+                    $r->realization_pct ?? 0, $docNames ?: '-', $r->monitoring_note,
+                    $r->review_status, $r->review_note ?: $r->last_admin_note, $r->reviewer?->name, optional($r->reviewed_at)->format('d/m/Y H:i'),
+                ], ';');
+            }
+            fclose($o);
+        }, 'report-risiko-itpln-' . $period->year . '.csv', ['Content-Type' => 'text/csv']);
+    }
+
+    private function resolveSelectedPeriod(Request $request): RiskPeriod
+    {
+        if ($request->filled('period_year')) {
+            $found = RiskPeriod::where('year', (int) $request->input('period_year'))->first();
+            if ($found) {
+                return $found;
+            }
+        }
+        if ($request->filled('period_id')) {
+            $found = RiskPeriod::find((int) $request->input('period_id'));
+            if ($found) {
+                return $found;
+            }
+        }
+
+        return RiskPeriod::current();
+    }
+
+    private function userOwnsRisk(User $user, Risk $risk): bool
+    {
+        if ($risk->user_id === $user->id) {
+            return true;
+        }
+
+        return $user->risk_unit_id !== null && (int) $risk->risk_unit_id === (int) $user->risk_unit_id;
+    }
+
+    private function scopeQueryToUnitUser(Builder $query, User $user): Builder
+    {
+        return $query->where(function (Builder $sub) use ($user): void {
+            $sub->where('user_id', $user->id);
+            if ($user->risk_unit_id) {
+                $sub->orWhere('risk_unit_id', $user->risk_unit_id);
+            }
+        });
+    }
+
+    private function riskQueryForCurrentUser(Request $request, RiskPeriod $period): Builder
+    {
+        $user = $request->user();
+        $query = Risk::with(['user', 'reviewer', 'riskUnit', 'riskCategory', 'riskObjective', 'mitigationActions', 'histories.actor'])
+            ->where(function (Builder $q) use ($period) {
+                $q->where('risk_period_id', $period->id)
+                    ->orWhereNull('risk_period_id');
+            });
+
+        $commonFilters = $request->validate([
+            'category' => ['nullable', 'integer', 'min:1'],
+            'review_status' => ['nullable', Rule::in(['pending', Risk::REVIEW_UNREVIEWED, Risk::REVIEW_PENDING, Risk::REVIEW_REVISION, Risk::REVIEW_APPROVED, Risk::REVIEW_REJECTED])],
+            'appetite' => ['nullable', Rule::in(['within', 'outside'])],
+            'monitoring' => ['nullable', Rule::in(['overdue'])],
+            'q' => ['nullable', 'string', 'max:120'],
+            'cell_l' => ['nullable', 'integer', 'between:1,5'],
+            'cell_i' => ['nullable', 'integer', 'between:1,5'],
+            'map_stage' => ['nullable', Rule::in(['inherent', 'residual', 'target'])],
+        ]);
+
+        if (! $user->isAdmin()) {
+            $this->scopeQueryToUnitUser($query, $user);
+        } else {
+            $adminFilters = $request->validate([
+                'unit_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('role', User::ROLE_UNIT)],
+                'owner_unit_id' => ['nullable', 'integer', Rule::exists('risk_units', 'id')],
+            ]);
+
+            $query
+                ->when($adminFilters['unit_id'] ?? null, fn (Builder $q, $unitId) => $q->where('user_id', $unitId))
+                ->when($adminFilters['owner_unit_id'] ?? null, fn (Builder $q, $ownerUnitId) => $q->where('risk_unit_id', $ownerUnitId));
+        }
+
+        return $query
+            ->when($commonFilters['category'] ?? null, function (Builder $q, int $catVal): void {
+                $q->where(function (Builder $sub) use ($catVal) {
+                    $sub->where('category', $catVal)->orWhere('risk_category_id', $catVal);
+                });
+            })
+            ->when($commonFilters['q'] ?? null, function (Builder $q, string $term): void {
+                $like = '%' . trim($term) . '%';
+                $q->where(function (Builder $sub) use ($like): void {
+                    $sub->where('code', 'like', $like)
+                        ->orWhere('event', 'like', $like)
+                        ->orWhere('objective', 'like', $like)
+                        ->orWhere('work_program', 'like', $like)
+                        ->orWhere('owner', 'like', $like);
+                });
+            })
+            ->when(($commonFilters['cell_l'] ?? null) && ($commonFilters['cell_i'] ?? null), function (Builder $q) use ($commonFilters): void {
+                $stage = $commonFilters['map_stage'] ?? 'residual';
+                $lCol = $stage === 'inherent' ? 'li' : ($stage === 'target' ? 'lt' : 'lr');
+                $iCol = $stage === 'inherent' ? 'ii' : ($stage === 'target' ? 'it' : 'ir');
+                $q->where($lCol, (int) $commonFilters['cell_l'])->where($iCol, (int) $commonFilters['cell_i']);
+            })
+            ->when($commonFilters['appetite'] ?? null, function (Builder $q, string $appetite): void {
+                $pairs = [];
+                foreach (Risk::APPETITE_MATRIX as $likelihood => $impacts) {
+                    foreach ($impacts as $impact => $level) {
+                        if (($appetite === 'outside') === in_array($level, ['Tinggi', 'Ekstrem'], true)) {
+                            $pairs[] = [$likelihood, $impact];
+                        }
+                    }
+                }
+
+                $q->where(function (Builder $sub) use ($pairs): void {
+                    foreach ($pairs as [$likelihood, $impact]) {
+                        $sub->orWhere(fn (Builder $pair) => $pair->where('lr', $likelihood)->where('ir', $impact));
+                    }
+                });
+            })
+            ->when($commonFilters['monitoring'] ?? null, fn (Builder $q) => $this->applyOverdueMonitoringFilter($q))
+            ->when($commonFilters['review_status'] ?? null, function (Builder $q, string $status): void {
+                if ($status === 'pending') {
+                    $q->whereIn('review_status', Risk::PENDING_REVIEW_STATUSES);
+                } else {
+                    $q->where('review_status', $status);
+                }
+            });
+    }
+
+    private function applyOverdueMonitoringFilter(Builder $query): Builder
+    {
+        return $query->where(function (Builder $query): void {
+            $query->where(function (Builder $query): void {
+                $query->whereDate('due', '<', today())
+                    ->where(fn (Builder $status) => $status
+                        ->whereNotIn('status', [Risk::STATUS_COMPLETED, 'Selesai'])
+                        ->orWhereNull('status'))
+                    ->whereNotIn('option', ['Accepting', 'Terima']);
+            })->orWhereDate('next_review_date', '<', today());
+        });
     }
 }

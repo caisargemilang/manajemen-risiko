@@ -1,0 +1,158 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\RiskUnit;
+use App\Models\SystemNotification;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+use Illuminate\View\View;
+
+class NotificationController extends Controller
+{
+    public function index(Request $request): View
+    {
+        $user = $request->user();
+        $filter = $request->query('filter', 'active');
+
+        $query = $filter === 'all'
+            ? SystemNotification::visibleTo($user)
+            : SystemNotification::activeInBell($user);
+
+        $notifications = $query->with(['sender', 'recipientRiskUnit', 'risk'])
+            ->latest()
+            ->paginate(20)
+            ->withQueryString();
+
+        $activeBellCount = SystemNotification::activeInBell($user)->count();
+        $riskUnits = $user->isAdmin()
+            ? RiskUnit::where('is_active', true)->orderBy('name')->get()
+            : collect();
+
+        return view('notifications.index', [
+            'notifications' => $notifications,
+            'unreadCount' => $activeBellCount,
+            'filter' => $filter,
+            'riskUnits' => $riskUnits,
+            'isAdmin' => $user->isAdmin(),
+        ]);
+    }
+
+    public function poll(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $bellQuery = SystemNotification::activeInBell($user);
+        $activeCount = (clone $bellQuery)->count();
+
+        $items = (clone $bellQuery)->latest()->limit(8)->get()->map(fn (SystemNotification $n) => [
+            'id' => $n->id,
+            'type' => $n->type,
+            'requires_action' => (bool) $n->requires_action,
+            'title' => $n->title,
+            'message' => $n->message,
+            'action_url' => $n->action_url,
+            'read_url' => route('notifications.read', $n),
+            'time' => $n->created_at?->format('d/m/Y H:i') ?? '',
+        ]);
+
+        return response()->json([
+            'unread_count' => $activeCount,
+            'items' => $items,
+        ]);
+    }
+
+    public function markRead(Request $request, SystemNotification $notification): RedirectResponse|JsonResponse
+    {
+        $isVisible = SystemNotification::visibleTo($request->user())
+            ->whereKey($notification->id)
+            ->exists();
+        abort_unless($isVisible, 403);
+
+        // Notifikasi informasi otomatis hilang setelah dibaca/diklik; notifikasi membutuhkan aksi tetap aktif sampai aksinya dieksekusi
+        if ($notification->read_at === null) {
+            $notification->update(['read_at' => now()]);
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'ok' => true,
+                'unread_count' => SystemNotification::activeInBell($request->user())->count(),
+            ]);
+        }
+
+        if ($request->boolean('follow') && $notification->action_url) {
+            return redirect()->to($notification->action_url);
+        }
+
+        return back()->with('ok', $notification->requires_action
+            ? 'Notifikasi ditandai dilihat dan akan otomatis hilang setelah tindak lanjut diselesaikan.'
+            : 'Notifikasi informasi telah dibaca dan dibersihkan dari lonceng.');
+    }
+
+    public function markAllRead(Request $request): RedirectResponse
+    {
+        // Hanya notifikasi informasi yang dibersihkan sekaligus; notifikasi membutuhkan aksi tetap menunggu penyelesaian
+        SystemNotification::visibleTo($request->user())
+            ->where('requires_action', false)
+            ->whereNull('read_at')
+            ->update(['read_at' => now()]);
+
+        return back()->with('ok', 'Seluruh notifikasi informasi telah dibaca dan dibersihkan dari lonceng.');
+    }
+
+    public function sendDirectNotice(Request $request): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        $scope = $request->input('notice_scope', 'targeted');
+        $data = $request->validate([
+            'notice_scope' => ['nullable', Rule::in(['targeted', 'global'])],
+            'risk_unit_ids' => [$scope === 'targeted' ? 'required' : 'nullable', 'array', $scope === 'targeted' ? 'min:1' : 'min:0'],
+            'risk_unit_ids.*' => ['integer', 'exists:risk_units,id'],
+            'title' => ['required', 'string', 'max:200'],
+            'message' => ['required', 'string', 'max:2000'],
+        ], [
+            'risk_unit_ids.required' => 'Pilih sedikitnya satu unit kerja tujuan pemberitahuan privat.',
+            'title.required' => 'Judul pemberitahuan wajib diisi.',
+            'message.required' => 'Isi pesan pemberitahuan wajib diisi.',
+        ]);
+
+        if ($scope === 'global') {
+            $unitIds = RiskUnit::where('is_active', true)->pluck('id')->all();
+            foreach ($unitIds as $unitId) {
+                SystemNotification::create([
+                    'recipient_risk_unit_id' => $unitId,
+                    'for_admin' => false,
+                    'is_broadcast' => true,
+                    'sender_id' => $request->user()->id,
+                    'type' => 'broadcast',
+                    'requires_action' => false,
+                    'title' => $data['title'],
+                    'message' => $data['message'],
+                    'action_url' => route('dashboard'),
+                ]);
+            }
+
+            return back()->with('ok', 'Notifikasi global (broadcast) berhasil dikirim ke seluruh ' . count($unitIds) . ' unit kerja aktif.');
+        }
+
+        $unitIds = array_values(array_unique(array_map('intval', $data['risk_unit_ids'])));
+        foreach ($unitIds as $unitId) {
+            SystemNotification::create([
+                'recipient_risk_unit_id' => $unitId,
+                'for_admin' => false,
+                'is_broadcast' => false,
+                'sender_id' => $request->user()->id,
+                'type' => 'direct_notice',
+                'requires_action' => false,
+                'title' => $data['title'],
+                'message' => $data['message'],
+                'action_url' => route('risks.index'),
+            ]);
+        }
+
+        return back()->with('ok', 'Pemberitahuan privat berhasil dikirim ke ' . count($unitIds) . ' unit kerja.');
+    }
+}

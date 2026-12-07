@@ -1,0 +1,124 @@
+<x-app-layout>
+    <x-slot name="header">
+        <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+                <p class="font-mono text-xs font-semibold uppercase tracking-wider text-[#0F766E] dark:text-teal-400">Otoritas Akses Pimpinan Unit Kerja · Struktur Organisasi 2026</p>
+                <h1 class="mt-1 text-2xl font-bold text-slate-950 dark:text-white">Kelola Akun Login Kepala Bagian / Pimpinan Unit Kerja</h1>
+                <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-300">Akun login dikhususkan bagi Kepala Bagian / Pimpinan Unit Kerja (Biru, Hijau, Cokelat Muda) sesuai Bagan Struktur Organisasi ITPLN Tahun 2026. Setiap unit mengelola datanya secara mandiri.</p>
+            </div>
+            <p class="text-xs font-medium text-slate-600 dark:text-slate-300">Total {{ $units->count() }} akun unit terdaftar</p>
+        </div>
+    </x-slot>
+
+    <div class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        @if (session('ok'))
+            <div class="rounded-md border border-teal-300 bg-teal-50 px-4 py-3 text-sm font-semibold text-teal-950 dark:border-teal-700 dark:bg-teal-950/50 dark:text-teal-100" role="status">
+                {{ session('ok') }}
+            </div>
+        @endif
+        @if ($errors->any())
+            <div class="rounded-md border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100" role="alert">
+                {{ $errors->first() }}
+            </div>
+        @endif
+
+        <section class="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111B27] sm:p-6" aria-labelledby="tambah-akun-heading">
+            <h2 id="tambah-akun-heading" class="text-base font-bold text-slate-950 dark:text-white">Buat Akun Login Kepala Bagian / Pimpinan Unit Baru</h2>
+            <p class="mt-1 text-xs text-slate-600 dark:text-slate-300">Akun baru wajib mengganti kata sandi sementara saat masuk pertama kali.</p>
+
+            <form method="POST" action="{{ route('admin.accounts.store') }}" x-data="{ saving: false }" @submit="saving = true" class="mt-4 grid gap-4 sm:grid-cols-2">
+                @csrf
+                <div class="sm:col-span-2">
+                    <x-input-label for="acc_risk_unit_id" value="Unit Kerja yang Dikunci pada Akun Ini" />
+                    <select id="acc_risk_unit_id" name="risk_unit_id" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                        <option value="">Buat / sesuaikan otomatis dari Nama Akun di bawah</option>
+                        @foreach ($riskUnits as $ru)
+                            <option value="{{ $ru->id }}" @selected((string) old('risk_unit_id') === (string) $ru->id)>{{ $ru->code ? $ru->code . ' - ' : '' }}{{ $ru->name }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <x-input-label for="acc_name" value="Nama Jabatan / Pimpinan Unit Kerja" />
+                    <x-text-input id="acc_name" name="name" :value="old('name')" required maxlength="255" placeholder="Contoh: Kepala Bagian BPSR" class="mt-1 block w-full" />
+                </div>
+                <div>
+                    <x-input-label for="acc_email" value="Alamat Email Institusi" />
+                    <x-text-input id="acc_email" type="email" name="email" :value="old('email')" required placeholder="bpsr@itpln.test" class="mt-1 block w-full" />
+                </div>
+                <div>
+                    <x-input-label for="acc_password" value="Kata Sandi Awal" />
+                    <x-text-input id="acc_password" type="password" name="password" required autocomplete="new-password" placeholder="Min. 12 karakter (huruf besar/kecil, angka, simbol)" class="mt-1 block w-full" />
+                </div>
+                <div>
+                    <x-input-label for="acc_password_confirmation" value="Konfirmasi Kata Sandi Awal" />
+                    <x-text-input id="acc_password_confirmation" type="password" name="password_confirmation" required autocomplete="new-password" placeholder="Ketik ulang kata sandi awal" class="mt-1 block w-full" />
+                </div>
+                <div class="sm:col-span-2">
+                    <x-primary-button ::disabled="saving">
+                        <span x-show="!saving">Buat Akun Unit Kerja</span>
+                        <span x-show="saving" x-cloak>Menyimpan akun...</span>
+                    </x-primary-button>
+                </div>
+            </form>
+        </section>
+
+        <section class="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27]" aria-labelledby="daftar-akun-heading">
+            <div class="border-b border-slate-200 px-5 py-4 dark:border-slate-800 sm:px-6">
+                <h2 id="daftar-akun-heading" class="text-base font-bold text-slate-950 dark:text-white">Daftar Akun Unit Kerja Terdaftar (Organisasi 2026)</h2>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full min-w-[54rem] text-left text-sm">
+                    <thead class="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-700 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+                        <tr>
+                            <th class="px-5 py-3">Akun Pimpinan &amp; Email</th>
+                            <th class="px-4 py-3">Unit Kerja Terkunci</th>
+                            <th class="px-5 py-3">Atur Ulang Kata Sandi</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+                        @forelse ($units as $unit)
+                            <tr class="align-top">
+                                <td class="px-5 py-3.5">
+                                    <p class="font-semibold text-slate-900 dark:text-white">{{ $unit->name }}</p>
+                                    <p class="font-mono text-xs text-slate-600 dark:text-slate-300">{{ $unit->email }}</p>
+                                </td>
+                                <td class="px-4 py-3.5">
+                                    <form method="POST" action="{{ route('admin.accounts.unit.update', $unit) }}" class="flex items-center gap-2">
+                                        @csrf
+                                        @method('PATCH')
+                                        <input type="hidden" name="name" value="{{ $unit->name }}">
+                                        <select name="risk_unit_id" aria-label="Unit Kerja untuk {{ $unit->name }}" class="min-h-[2.5rem] w-full max-w-xs rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                            @foreach ($riskUnits as $ru)
+                                                <option value="{{ $ru->id }}" @selected((int) $unit->risk_unit_id === (int) $ru->id)>{{ $ru->code ? $ru->code . ' - ' : '' }}{{ $ru->name }}</option>
+                                            @endforeach
+                                        </select>
+                                        <button type="submit" class="inline-flex min-h-[2.5rem] items-center rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                            Kunci Unit
+                                        </button>
+                                    </form>
+                                </td>
+                                <td class="px-5 py-3.5">
+                                    <form method="POST" action="{{ route('admin.accounts.password.reset', $unit) }}" class="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
+                                        @csrf
+                                        @method('PUT')
+                                        <x-text-input type="password" name="password" required autocomplete="new-password" placeholder="Sandi baru (min. 12)" aria-label="Kata sandi baru untuk {{ $unit->name }}" class="text-xs" />
+                                        <x-text-input type="password" name="password_confirmation" required autocomplete="new-password" placeholder="Ulangi sandi baru" aria-label="Konfirmasi kata sandi baru untuk {{ $unit->name }}" class="text-xs" />
+                                        <button type="submit" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                            Simpan Sandi
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="3" class="px-5 py-8 text-center text-sm text-slate-600 dark:text-slate-300">
+                                    Belum ada akun unit kerja terdaftar.
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+</x-app-layout>

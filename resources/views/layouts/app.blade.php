@@ -1,36 +1,63 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="id">
     <head>
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
 
-        <title>{{ config('app.name', 'Laravel') }}</title>
+        <title>{{ isset($title) ? $title . ' - ' : '' }}{{ config('app.name', 'Manajemen Risiko ITPLN') }}</title>
 
-        <!-- Fonts -->
+        <script>
+            (function () {
+                try {
+                    var saved = localStorage.getItem('itpln_theme');
+                    if (saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+                        document.documentElement.classList.add('dark');
+                    }
+                } catch (_) {}
+            })();
+        </script>
+
         <link rel="preconnect" href="https://fonts.bunny.net">
-        <link href="https://fonts.bunny.net/css?family=figtree:400,500,600&display=swap" rel="stylesheet" />
+        <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet" />
 
-        <!-- Scripts -->
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
-    <body class="font-sans antialiased">
-        <div class="min-h-screen bg-gray-100">
+    <body class="font-sans antialiased bg-[#F4F6F8] text-slate-900 dark:bg-[#0B121B] dark:text-slate-100">
+        <div data-scroll-progress class="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 origin-left scale-x-0 bg-[#0F766E] dark:bg-teal-400 print:hidden" aria-hidden="true"></div>
+        <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-[#0B2D48] focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white">
+            Lewati ke konten utama
+        </a>
+
+        <div class="flex min-h-[100dvh] flex-col">
             @include('layouts.navigation')
 
-            <!-- Page Heading -->
             @if (isset($header))
-                <header class="bg-white shadow">
-                    <div class="max-w-7xl mx-auto py-6 px-4 sm:px-6 lg:px-8">
+                <header class="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27] print:hidden">
+                    <div class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
                         {{ $header }}
                     </div>
                 </header>
             @endif
 
-            <!-- Page Content -->
-            <main>
+            <main id="main-content" class="flex-1">
                 {{ $slot }}
             </main>
+
+            <footer class="mt-12 border-t border-slate-200 bg-white py-5 text-xs text-slate-700 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 print:hidden">
+                <div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+                    <div>
+                        <span class="font-semibold text-slate-900 dark:text-slate-100">Sistem Manajemen Risiko ISO 31000</span>
+                        <span class="mx-1.5 text-slate-400">·</span>
+                        <span>Institut Teknologi PLN (ITPLN)</span>
+                        <span class="mx-1.5 text-slate-400">·</span>
+                        <span class="font-mono">SK-6/DKU.MBU/10/2023</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-4 font-medium">
+                        <a href="{{ route('risks.template.excel') }}" class="underline underline-offset-4 hover:text-[#0F766E] dark:hover:text-teal-300">Unduh Template Excel Kosong (.xlsx)</a>
+                    </div>
+                </div>
+            </footer>
         </div>
     </body>
 </html>

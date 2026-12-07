@@ -1,38 +1,93 @@
 <?php
 
+use App\Http\Controllers\AccountController;
+use App\Http\Controllers\AdminGovernanceController;
+use App\Http\Controllers\AnnouncementController;
+use App\Http\Controllers\AuditTrailController;
+use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RiskController;
+use App\Http\Controllers\RiskUnitController;
 use Illuminate\Support\Facades\Route;
-
-/*
-|--------------------------------------------------------------------------
-| Web Routes
-|--------------------------------------------------------------------------
-|
-| Here is where you can register web routes for your application. These
-| routes are loaded by the RouteServiceProvider and all of them will
-| be assigned to the "web" middleware group. Make something great!
-|
-*/
 
 Route::get('/', fn () => auth()->check()
     ? redirect()->route('dashboard')
     : redirect()->route('login'));
 
-Route::middleware('auth')->group(function () {
-    Route::get('/dashboard', [RiskController::class, 'dashboard'])
-        ->middleware('dashboard.admin')
-        ->name('dashboard');
+Route::middleware(['auth', 'password.change'])->group(function () {
+    Route::get('/dashboard', [RiskController::class, 'dashboard'])->name('dashboard');
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
+    // Risk Register, Buku Unit, Monitoring 12 Bulan, & Dokumen Evidence
     Route::get('/risks', [RiskController::class, 'index'])->name('risks.index');
     Route::post('/risks', [RiskController::class, 'store'])->name('risks.store');
     Route::get('/risks/{risk}/edit', [RiskController::class, 'edit'])->name('risks.edit');
     Route::put('/risks/{risk}', [RiskController::class, 'update'])->name('risks.update');
+    Route::post('/risks/{risk}/monitoring', [RiskController::class, 'updateMonitoring'])->name('risks.monitoring.update');
+    Route::get('/risks/{risk}/evidence/{action?}', [RiskController::class, 'downloadEvidence'])->name('risks.evidence.download');
+    Route::post('/risks/{risk}/review', [RiskController::class, 'review'])->name('risks.review');
+    Route::post('/risks/{risk}/unlock', [RiskController::class, 'unlock'])->name('risks.unlock');
+    Route::post('/unlock-requests', [RiskController::class, 'requestUnlock'])->name('unlock-requests.store');
+
+    Route::get('/documents', [DocumentController::class, 'index'])->name('documents.index');
+    Route::get('/posts', [DocumentController::class, 'posts'])->name('posts.index');
+
     Route::get('/risks-export', [RiskController::class, 'export'])->name('risks.export');
+    Route::get('/risks-export-excel', [RiskController::class, 'exportExcel'])->name('risks.export.excel');
+    Route::get('/risks-template-excel', [RiskController::class, 'exportBlankTemplate'])->name('risks.template.excel');
+    Route::get('/risks-pdf', [RiskController::class, 'printPdf'])->name('risks.pdf');
     Route::delete('/risks/{risk}', [RiskController::class, 'destroy'])->name('risks.destroy');
+
+    // Sistem Notifikasi & Komunikasi Dua Arah Real-Time
+    Route::prefix('notifications')->name('notifications.')->group(function () {
+        Route::get('/', [NotificationController::class, 'index'])->name('index');
+        Route::get('/poll', [NotificationController::class, 'poll'])->name('poll');
+        Route::post('/read-all', [NotificationController::class, 'markAllRead'])->name('read-all');
+        Route::post('/{notification}/read', [NotificationController::class, 'markRead'])->name('read');
+        Route::post('/direct-notice', [NotificationController::class, 'sendDirectNotice'])->middleware('admin')->name('direct-notice');
+    });
+
+    // Administrasi Pengaturan Akun Unit 2026, Master Data Dinamis, Periode, Audit Trail, & Pengumuman
+    Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::get('/audit-trail', [AuditTrailController::class, 'index'])->name('audit-trail.index');
+
+        Route::prefix('unit-accounts')->name('accounts.')->group(function () {
+            Route::get('/', [AccountController::class, 'index'])->name('index');
+            Route::post('/', [AccountController::class, 'store'])->name('store');
+            Route::patch('/{user}/unit', [AccountController::class, 'updateUnitBinding'])->name('unit.update');
+            Route::put('/{user}/password', [AccountController::class, 'resetPassword'])->name('password.reset');
+        });
+
+        Route::prefix('risk-units')->name('risk-units.')->group(function () {
+            Route::get('/', [RiskUnitController::class, 'index'])->name('index');
+            Route::post('/', [RiskUnitController::class, 'store'])->name('store');
+            Route::patch('/{riskUnit}', [RiskUnitController::class, 'update'])->name('update');
+        });
+
+        Route::prefix('governance')->name('governance.')->group(function () {
+            Route::get('/', [AdminGovernanceController::class, 'index'])->name('index');
+            Route::post('/periods', [AdminGovernanceController::class, 'storePeriod'])->name('periods.store');
+            Route::put('/periods/{period}', [AdminGovernanceController::class, 'updatePeriod'])->name('periods.update');
+            Route::post('/periods/{period}/toggle', [AdminGovernanceController::class, 'togglePeriodStatus'])->name('periods.toggle');
+            Route::post('/unlock-requests/{unlockRequest}/review', [AdminGovernanceController::class, 'reviewUnlockRequest'])->name('unlock-requests.review');
+
+            Route::post('/categories', [AdminGovernanceController::class, 'storeCategory'])->name('categories.store');
+            Route::put('/categories/{category}', [AdminGovernanceController::class, 'updateCategory'])->name('categories.update');
+
+            Route::post('/objectives', [AdminGovernanceController::class, 'storeObjective'])->name('objectives.store');
+            Route::put('/objectives/{objective}', [AdminGovernanceController::class, 'updateObjective'])->name('objectives.update');
+        });
+
+        Route::prefix('announcements')->name('announcements.')->group(function () {
+            Route::get('/', [AnnouncementController::class, 'index'])->name('index');
+            Route::post('/', [AnnouncementController::class, 'store'])->name('store');
+            Route::post('/{announcement}/toggle', [AnnouncementController::class, 'toggle'])->name('toggle');
+            Route::delete('/{announcement}', [AnnouncementController::class, 'destroy'])->name('destroy');
+        });
+    });
 });
 
 require __DIR__.'/auth.php';
