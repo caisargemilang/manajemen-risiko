@@ -3,7 +3,7 @@
     card-subtitle="Akun dikunci berdasarkan Unit Kerja masing-masing agar pengisian kategori risiko antar-unit tetap terisolasi.">
     <x-auth-session-status class="mb-4" :status="session('status')" />
 
-    <form method="POST" action="{{ route('login') }}" x-data="loginForm" @submit="submitting = true" class="space-y-4">
+    <form method="POST" action="{{ route('login') }}" x-data="loginForm" @submit="handleSubmit($event)" class="space-y-4">
         @csrf
 
         <div>

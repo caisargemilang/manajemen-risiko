@@ -1,4 +1,4 @@
-@props(['align' => 'right', 'width' => '48', 'contentClasses' => 'py-1 bg-white dark:bg-slate-800'])
+@props(['align' => 'right', 'width' => '56', 'contentClasses' => 'py-1 bg-white text-slate-900 dark:bg-[#0F1824] dark:text-slate-100'])
 
 @php
 switch ($align) {
@@ -14,11 +14,12 @@ switch ($align) {
         break;
 }
 
-switch ($width) {
-    case '48':
-        $width = 'w-56';
-        break;
-}
+$widthClass = match ((string) $width) {
+    '48' => 'w-56',
+    '56' => 'w-60',
+    '64' => 'w-64',
+    default => str_starts_with((string) $width, 'w-') ? (string) $width : 'w-60',
+};
 @endphp
 
 <div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape.window="open = false" @close.stop="open = false">
@@ -34,9 +35,9 @@ switch ($width) {
          x-transition:leave="transition ease-in duration-100"
          x-transition:leave-start="opacity-100 scale-100"
          x-transition:leave-end="opacity-0 scale-95"
-         class="absolute z-50 mt-2 {{ $width }} rounded-md shadow-lg {{ $alignmentClasses }}"
+         class="absolute z-[70] mt-2 {{ $widthClass }} max-w-[calc(100vw-1.5rem)] rounded-lg shadow-xl {{ $alignmentClasses }}"
          @click="open = false">
-        <div class="rounded-md border border-slate-200 dark:border-slate-700 {{ $contentClasses }}">
+        <div class="overflow-hidden rounded-lg border border-slate-300 dark:border-slate-700 {{ $contentClasses }}">
             {{ $content }}
         </div>
     </div>

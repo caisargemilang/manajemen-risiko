@@ -388,4 +388,45 @@ class QaBatchOneFixesTest extends TestCase
             ->assertSee('Sudah Sesuai (Validasi Admin)')
             ->assertSee($generatedCode);
     }
+
+    public function test_nb1_nb3_nb4_forgot_password_registered_email_no_500_and_dropdown_contrast(): void
+    {
+        $admin = $this->createAdmin();
+
+        // NB1 + m2: Registered email returns the exact same generic Indonesian status as unknown email (never 500)
+        $registeredResp = $this->post('/forgot-password', [
+            'email' => $admin->email,
+        ]);
+        $registeredResp->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Jika alamat email terdaftar di sistem, tautan pengaturan ulang kata sandi telah dikirim.');
+
+        // Even if mailer fails at runtime, controller catches safely and never exposes 500 or account existence
+        [$unitUser] = $this->createUnitUser('FTEN');
+        config([
+            'mail.default' => 'smtp',
+            'mail.mailers.smtp.host' => '127.0.0.1',
+            'mail.mailers.smtp.port' => 1,
+            'mail.mailers.smtp.timeout' => 1,
+        ]);
+        $fallbackResp = $this->post('/forgot-password', [
+            'email' => $unitUser->email,
+        ]);
+        $fallbackResp->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Jika alamat email terdaftar di sistem, tautan pengaturan ulang kata sandi telah dikirim.');
+
+        // NB3: Login form binds safe submit handler
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('handleSubmit($event)', false);
+
+        // NB4: Account dropdown renders valid width w-60, high z-index z-[70], and high-contrast slate-900 text
+        $this->actingAs($admin)
+            ->get('/dashboard')
+            ->assertOk()
+            ->assertSee('w-60', false)
+            ->assertSee('z-[70]', false)
+            ->assertSee('text-slate-900', false);
+    }
 }

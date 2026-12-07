@@ -12,7 +12,7 @@
         'time' => $n->created_at?->format('d/m/Y H:i') ?? '',
     ])->values();
 @endphp
-<nav aria-label="Bilah utilitas atas" class="sticky top-0 z-30 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27] print:hidden">
+<nav aria-label="Bilah utilitas atas" class="sticky top-0 z-40 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27] print:hidden">
     <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
         {{-- Kiri: Tombol Menu Drawer (Mobile/Tablet) + Indikator Konteks Periode (Desktop) --}}
         <div class="flex min-w-0 items-center gap-3">
@@ -141,9 +141,11 @@
                         <p class="font-semibold text-slate-900 dark:text-white">{{ Auth::user()->isAdmin() ? 'Administrator Sistem Risiko' : (Auth::user()->riskUnit?->name ?? 'Akun Unit Kerja') }}</p>
                         <p class="truncate">{{ Auth::user()->email }}</p>
                     </div>
-                    <x-dropdown-link :href="route('risks.export.excel', ['period_year' => request('period_year', $navYear)])" class="sm:hidden">
-                        Report {{ request('period_year', $navYear) }} (.xlsx)
-                    </x-dropdown-link>
+                    <div class="sm:hidden">
+                        <x-dropdown-link :href="route('risks.export.excel', ['period_year' => request('period_year', $navYear)])">
+                            Report {{ request('period_year', $navYear) }} (.xlsx)
+                        </x-dropdown-link>
+                    </div>
                     <x-dropdown-link :href="route('notifications.index')">
                         Pusat Notifikasi ({{ $navUnread }} Aktif)
                     </x-dropdown-link>

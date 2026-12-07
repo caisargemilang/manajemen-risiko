@@ -32,7 +32,7 @@
             Langsung ke kolom email
         </a>
 
-        <div data-login-stage class="relative isolate flex min-h-[100dvh] flex-col justify-between overflow-hidden">
+        <div data-login-stage class="relative isolate flex min-h-[100dvh] flex-col justify-between overflow-x-clip">
             {{-- Foto gedung kampus ITPLN full-bleed + lapisan gradien gelap terukur untuk kontras teks putih >= 7.5:1 --}}
             <img data-login-parallax
                  src="/images/itpln-campus.jpg"
@@ -84,12 +84,12 @@
 
             {{-- Konten utama satu layar: Kartu autentikasi diprioritaskan di viewport kecil agar langsung terlihat --}}
             <main id="main-content" class="relative z-10 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-6 px-4 py-4 sm:gap-8 sm:px-8 sm:py-6 lg:grid-cols-[minmax(0,1fr)_27.5rem] lg:gap-14 lg:px-12">
-                <section class="order-last max-w-2xl text-white lg:order-first" aria-labelledby="site-title">
+                <section class="order-last min-w-0 max-w-2xl text-white lg:order-first" aria-labelledby="site-title">
                     <p data-login-reveal class="font-mono text-xs font-semibold uppercase tracking-wider text-teal-300">
                         ISO 31000 · SK-6/DKU.MBU/10/2023 · Organisasi ITPLN 2026
                     </p>
-                    <h1 id="site-title" data-login-reveal class="mt-2 font-bold tracking-tight text-white sm:mt-3"
-                        style="font-size: clamp(1.6rem, 3.2vw, 2.75rem); line-height: 1.14;">
+                    <h1 id="site-title" data-login-reveal class="mt-2 break-words hyphens-none font-bold tracking-tight text-white sm:mt-3"
+                        style="font-size: clamp(1.45rem, 3vw, 2.75rem); line-height: 1.16;">
                         Kendali Eksposur &amp; Buku Unit Risiko Institusi
                     </h1>
                     <p data-login-reveal class="mt-3 max-w-xl text-sm leading-6 text-slate-100 sm:mt-4 sm:text-base sm:leading-7">

@@ -211,9 +211,55 @@ const initCorporateMotion = () => {
     });
 };
 
+const initIndonesianValidation = () => {
+    const resolveMessage = (el) => {
+        const v = el.validity;
+        if (!v || v.valid) return '';
+        if (v.valueMissing) return 'Kolom ini wajib diisi.';
+        if (v.typeMismatch) {
+            if (el.type === 'email') return 'Masukkan alamat email yang valid (contoh: unit@itpln.test).';
+            if (el.type === 'url') return 'Masukkan alamat tautan URL yang valid.';
+            return 'Format isian pada kolom ini tidak sesuai.';
+        }
+        if (v.tooShort) return `Isian minimal ${el.minLength} karakter.`;
+        if (v.tooLong) return `Isian maksimal ${el.maxLength} karakter.`;
+        if (v.rangeUnderflow) return `Nilai minimal adalah ${el.min}.`;
+        if (v.rangeOverflow) return `Nilai maksimal adalah ${el.max}.`;
+        if (v.stepMismatch) return 'Nilai tidak sesuai dengan kelipatan yang diizinkan.';
+        if (v.patternMismatch) return 'Format isian tidak sesuai dengan pola yang diminta.';
+        return 'Periksa kembali isian pada kolom ini.';
+    };
+
+    document.addEventListener('invalid', (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement)) {
+            return;
+        }
+        target.setCustomValidity('');
+        const message = resolveMessage(target);
+        if (message) {
+            target.setCustomValidity(message);
+        }
+    }, true);
+
+    const clearValidity = (event) => {
+        const target = event.target;
+        if (target instanceof HTMLInputElement || target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) {
+            target.setCustomValidity('');
+        }
+    };
+
+    document.addEventListener('input', clearValidity, true);
+    document.addEventListener('change', clearValidity, true);
+};
+
 if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initCorporateMotion, { once: true });
+    document.addEventListener('DOMContentLoaded', () => {
+        initIndonesianValidation();
+        initCorporateMotion();
+    }, { once: true });
 } else {
+    initIndonesianValidation();
     initCorporateMotion();
 }
 
@@ -232,8 +278,32 @@ Alpine.data('themeSwitch', () => ({
 
 Alpine.data('loginForm', () => ({
     submitting: false,
+    submitTimer: null,
     showPassword: false,
     capsLock: false,
+    init() {
+        window.addEventListener('pageshow', () => {
+            this.submitting = false;
+            if (this.submitTimer) {
+                window.clearTimeout(this.submitTimer);
+                this.submitTimer = null;
+            }
+        });
+    },
+    handleSubmit(event) {
+        const form = event?.target;
+        if (form instanceof HTMLFormElement && !form.checkValidity()) {
+            this.submitting = false;
+            return;
+        }
+        this.submitting = true;
+        if (this.submitTimer) {
+            window.clearTimeout(this.submitTimer);
+        }
+        this.submitTimer = window.setTimeout(() => {
+            this.submitting = false;
+        }, 12000);
+    },
     checkCapsLock(event) {
         if (event && typeof event.getModifierState === 'function') {
             this.capsLock = event.getModifierState('CapsLock');
