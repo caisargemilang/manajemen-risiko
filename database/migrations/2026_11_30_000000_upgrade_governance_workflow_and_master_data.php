@@ -78,43 +78,43 @@ return new class extends Migration
         // 6. Perluas tabel risks untuk RR-1 bernomor, logika skip Residual, pembatalan validasi, & bukti dokumen
         Schema::table('risks', function (Blueprint $table) {
             if (! Schema::hasColumn('risks', 'risk_period_id')) {
-                $table->foreignId('risk_period_id')->nullable()->after('user_id')->constrained('risk_periods')->nullOnDelete();
+                $table->foreignId('risk_period_id')->nullable()->constrained('risk_periods')->nullOnDelete();
             }
             if (! Schema::hasColumn('risks', 'risk_category_id')) {
-                $table->foreignId('risk_category_id')->nullable()->after('category')->constrained('risk_categories')->nullOnDelete();
+                $table->foreignId('risk_category_id')->nullable()->constrained('risk_categories')->nullOnDelete();
             }
             if (! Schema::hasColumn('risks', 'risk_objective_id')) {
-                $table->foreignId('risk_objective_id')->nullable()->after('risk_unit_id')->constrained('risk_objectives')->nullOnDelete();
+                $table->foreignId('risk_objective_id')->nullable()->constrained('risk_objectives')->nullOnDelete();
             }
             if (! Schema::hasColumn('risks', 'objective_code')) {
-                $table->string('objective_code', 60)->nullable()->after('objective');
+                $table->string('objective_code', 60)->nullable();
             }
             if (! Schema::hasColumn('risks', 'kpi_indicator')) {
-                $table->string('kpi_indicator')->nullable()->after('objective_code');
+                $table->string('kpi_indicator')->nullable();
             }
             if (! Schema::hasColumn('risks', 'work_program')) {
-                $table->string('work_program')->nullable()->after('kpi_indicator');
+                $table->string('work_program')->nullable();
             }
             if (! Schema::hasColumn('risks', 'related_unit')) {
-                $table->string('related_unit')->nullable()->after('owner');
+                $table->string('related_unit')->nullable();
             }
             if (! Schema::hasColumn('risks', 'control_execution_status')) {
-                $table->string('control_execution_status', 60)->default('Dijalankan')->after('control_execution');
+                $table->string('control_execution_status', 60)->default('Dijalankan');
             }
             if (! Schema::hasColumn('risks', 'residual_skipped')) {
-                $table->boolean('residual_skipped')->default(false)->after('ir');
+                $table->boolean('residual_skipped')->default(false);
             }
             if (! Schema::hasColumn('risks', 'is_unlocked')) {
-                $table->boolean('is_unlocked')->default(false)->after('reviewed_at');
+                $table->boolean('is_unlocked')->default(false);
             }
             if (! Schema::hasColumn('risks', 'unlocked_until')) {
-                $table->dateTime('unlocked_until')->nullable()->after('is_unlocked');
+                $table->dateTime('unlocked_until')->nullable();
             }
             if (! Schema::hasColumn('risks', 'evidence_path')) {
-                $table->string('evidence_path', 500)->nullable()->after('monitoring_note');
+                $table->string('evidence_path', 500)->nullable();
             }
             if (! Schema::hasColumn('risks', 'evidence_original_name')) {
-                $table->string('evidence_original_name')->nullable()->after('evidence_path');
+                $table->string('evidence_original_name')->nullable();
             }
         });
 

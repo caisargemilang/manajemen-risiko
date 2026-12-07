@@ -9,10 +9,10 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('risks', function (Blueprint $table) {
-            $table->string('review_status')->default('Belum Ditinjau')->after('status');
-            $table->text('review_note')->nullable()->after('review_status');
-            $table->foreignId('reviewed_by')->nullable()->after('review_note')->constrained('users')->nullOnDelete();
-            $table->timestamp('reviewed_at')->nullable()->after('reviewed_by');
+            $table->string('review_status')->default('Belum Ditinjau');
+            $table->text('review_note')->nullable();
+            $table->foreignId('reviewed_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->timestamp('reviewed_at')->nullable();
         });
     }
 

@@ -12,28 +12,28 @@ return new class extends Migration
     {
         Schema::table('risks', function (Blueprint $table) {
             if (! Schema::hasColumn('risks', 'control_availability')) {
-                $table->string('control_availability')->default('Ada (Formal)')->after('source');
+                $table->string('control_availability')->default('Ada (Formal)');
             }
             if (! Schema::hasColumn('risks', 'control_adequacy')) {
-                $table->string('control_adequacy')->default('Memadai')->after('control_availability');
+                $table->string('control_adequacy')->default('Memadai');
             }
             if (! Schema::hasColumn('risks', 'control_execution')) {
-                $table->unsignedTinyInteger('control_execution')->default(100)->after('control_adequacy');
+                $table->unsignedTinyInteger('control_execution')->default(100);
             }
             if (! Schema::hasColumn('risks', 'lt')) {
-                $table->unsignedTinyInteger('lt')->nullable()->after('ir');
+                $table->unsignedTinyInteger('lt')->nullable();
             }
             if (! Schema::hasColumn('risks', 'it')) {
-                $table->unsignedTinyInteger('it')->nullable()->after('lt');
+                $table->unsignedTinyInteger('it')->nullable();
             }
             if (! Schema::hasColumn('risks', 'realization_pct')) {
-                $table->unsignedTinyInteger('realization_pct')->default(0)->after('status');
+                $table->unsignedTinyInteger('realization_pct')->default(0);
             }
             if (! Schema::hasColumn('risks', 'approved_by_name')) {
-                $table->string('approved_by_name')->nullable()->after('monitoring_note');
+                $table->string('approved_by_name')->nullable();
             }
             if (! Schema::hasColumn('risks', 'approved_at')) {
-                $table->date('approved_at')->nullable()->after('approved_by_name');
+                $table->date('approved_at')->nullable();
             }
         });
 

@@ -39,9 +39,9 @@ return new class extends Migration
         ));
 
         Schema::table('risks', function (Blueprint $table) {
-            $table->foreignId('risk_unit_id')->nullable()->after('user_id')->constrained('risk_units')->nullOnDelete();
-            $table->date('next_review_date')->nullable()->after('due');
-            $table->text('monitoring_note')->nullable()->after('next_review_date');
+            $table->foreignId('risk_unit_id')->nullable()->constrained('risk_units')->nullOnDelete();
+            $table->date('next_review_date')->nullable();
+            $table->text('monitoring_note')->nullable();
         });
     }
 

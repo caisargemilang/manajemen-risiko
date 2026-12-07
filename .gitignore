@@ -10,6 +10,7 @@
 .env
 .env.backup
 .env.production
+.env.vercel
 akun-login-itpln-2026.txt
 database/risk_itpln.sql
 Homestead.json

@@ -54,13 +54,13 @@ return new class extends Migration
         // 3. Perluas risk_units sesuai Bagan Struktur Organisasi ITPLN 2026 (biru, hijau, cokelat muda)
         Schema::table('risk_units', function (Blueprint $table) {
             if (! Schema::hasColumn('risk_units', 'parent_group')) {
-                $table->string('parent_group', 120)->nullable()->after('name');
+                $table->string('parent_group', 120)->nullable();
             }
             if (! Schema::hasColumn('risk_units', 'org_tier_color')) {
-                $table->string('org_tier_color', 30)->default('cokelat_muda')->after('parent_group');
+                $table->string('org_tier_color', 30)->default('cokelat_muda');
             }
             if (! Schema::hasColumn('risk_units', 'head_title')) {
-                $table->string('head_title', 180)->nullable()->after('org_tier_color');
+                $table->string('head_title', 180)->nullable();
             }
         });
 
@@ -100,13 +100,13 @@ return new class extends Migration
         // 4. Perluas risk_objectives untuk struktur SS 01 s/d SS 08 dan SK berjenjang (SS01-SK01, dst.)
         Schema::table('risk_objectives', function (Blueprint $table) {
             if (! Schema::hasColumn('risk_objectives', 'ss_code')) {
-                $table->string('ss_code', 20)->nullable()->after('id');
+                $table->string('ss_code', 20)->nullable();
             }
             if (! Schema::hasColumn('risk_objectives', 'ss_name')) {
-                $table->string('ss_name')->nullable()->after('ss_code');
+                $table->string('ss_name')->nullable();
             }
             if (! Schema::hasColumn('risk_objectives', 'sk_code')) {
-                $table->string('sk_code', 40)->nullable()->after('ss_name');
+                $table->string('sk_code', 40)->nullable();
             }
         });
 
@@ -142,31 +142,31 @@ return new class extends Migration
         // 5. Perluas tabel risks untuk SS/SK, Matriks RACI, Strategi Treatment baru, Media & Frekuensi Pemantauan, serta Catatan Admin Permanen
         Schema::table('risks', function (Blueprint $table) {
             if (! Schema::hasColumn('risks', 'ss_code')) {
-                $table->string('ss_code', 20)->nullable()->after('risk_objective_id');
+                $table->string('ss_code', 20)->nullable();
             }
             if (! Schema::hasColumn('risks', 'sk_code')) {
-                $table->string('sk_code', 40)->nullable()->after('ss_code');
+                $table->string('sk_code', 40)->nullable();
             }
             if (! Schema::hasColumn('risks', 'raci_r')) {
-                $table->string('raci_r')->nullable()->after('related_unit');
+                $table->string('raci_r')->nullable();
             }
             if (! Schema::hasColumn('risks', 'raci_a')) {
-                $table->string('raci_a')->nullable()->after('raci_r');
+                $table->string('raci_a')->nullable();
             }
             if (! Schema::hasColumn('risks', 'raci_c')) {
-                $table->string('raci_c')->nullable()->after('raci_a');
+                $table->string('raci_c')->nullable();
             }
             if (! Schema::hasColumn('risks', 'raci_i')) {
-                $table->string('raci_i')->nullable()->after('raci_c');
+                $table->string('raci_i')->nullable();
             }
             if (! Schema::hasColumn('risks', 'monitoring_media')) {
-                $table->string('monitoring_media')->nullable()->after('due');
+                $table->string('monitoring_media')->nullable();
             }
             if (! Schema::hasColumn('risks', 'monitoring_frequency')) {
-                $table->string('monitoring_frequency', 40)->default('Triwulan')->after('monitoring_media');
+                $table->string('monitoring_frequency', 40)->default('Triwulan');
             }
             if (! Schema::hasColumn('risks', 'last_admin_note')) {
-                $table->text('last_admin_note')->nullable()->after('review_note');
+                $table->text('last_admin_note')->nullable();
             }
         });
 
