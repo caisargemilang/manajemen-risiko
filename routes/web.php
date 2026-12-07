@@ -5,6 +5,7 @@ use App\Http\Controllers\AdminGovernanceController;
 use App\Http\Controllers\AnnouncementController;
 use App\Http\Controllers\AuditTrailController;
 use App\Http\Controllers\DocumentController;
+use App\Http\Controllers\MaintenanceController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\RiskController;
@@ -39,6 +40,7 @@ Route::middleware(['auth', 'password.change', 'no.cache'])->group(function () {
     Route::get('/risks-export-excel', [RiskController::class, 'exportExcel'])->name('risks.export.excel');
     Route::get('/risks-template-excel', [RiskController::class, 'exportBlankTemplate'])->name('risks.template.excel');
     Route::get('/risks-pdf', [RiskController::class, 'printPdf'])->name('risks.pdf');
+    Route::get('/risks-pdf-download', [RiskController::class, 'downloadPdf'])->name('risks.pdf.download');
     Route::delete('/risks/{risk}', [RiskController::class, 'destroy'])->name('risks.destroy');
 
     // Sistem Notifikasi & Komunikasi Dua Arah Real-Time
@@ -48,11 +50,14 @@ Route::middleware(['auth', 'password.change', 'no.cache'])->group(function () {
         Route::post('/read-all', [NotificationController::class, 'markAllRead'])->name('read-all');
         Route::post('/{notification}/read', [NotificationController::class, 'markRead'])->name('read');
         Route::post('/direct-notice', [NotificationController::class, 'sendDirectNotice'])->middleware('admin')->name('direct-notice');
+        Route::delete('/{notification}', [NotificationController::class, 'destroy'])->middleware('admin')->name('destroy');
     });
 
-    // Administrasi Pengaturan Akun Unit 2026, Master Data Dinamis, Periode, Audit Trail, & Pengumuman
+    // Administrasi Pengaturan Akun Unit 2026, Master Data Dinamis, Periode, Audit Trail, Maintenance, & Pengumuman
     Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
         Route::get('/audit-trail', [AuditTrailController::class, 'index'])->name('audit-trail.index');
+        Route::get('/maintenance', [MaintenanceController::class, 'index'])->name('maintenance.index');
+        Route::put('/maintenance', [MaintenanceController::class, 'update'])->name('maintenance.update');
 
         Route::prefix('unit-accounts')->name('accounts.')->group(function () {
             Route::get('/', [AccountController::class, 'index'])->name('index');

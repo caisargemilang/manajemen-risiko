@@ -38,6 +38,17 @@
             <div class="flex min-h-[100dvh] min-w-0 flex-1 flex-col">
                 @include('layouts.navigation')
 
+                @if (($navMaintenanceEnabled ?? false) && auth()->user()?->isAdmin())
+                    <div role="status" class="border-b border-amber-400 bg-amber-100 px-4 py-2 text-xs font-semibold text-amber-950 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-100 print:hidden">
+                        <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 sm:px-2 lg:px-4">
+                            <span>Mode Maintenance sedang AKTIF. Hanya akun Administrator yang dapat mengakses sistem saat ini.</span>
+                            <a href="{{ route('admin.maintenance.index') }}" class="underline underline-offset-4 hover:text-amber-800 dark:hover:text-amber-200">
+                                Kelola / Nonaktifkan
+                            </a>
+                        </div>
+                    </div>
+                @endif
+
                 @if (isset($header))
                     <header class="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27] print:hidden">
                         <div class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">

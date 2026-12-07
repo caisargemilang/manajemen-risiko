@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdminActivityLog;
 use App\Models\RiskCategory;
 use App\Models\RiskObjective;
 use App\Models\RiskPeriod;
@@ -76,6 +77,14 @@ class AdminGovernanceController extends Controller
             ]);
         });
 
+        AdminActivityLog::record(
+            action: 'period_created',
+            entityType: 'period',
+            entityCode: (string) $data['year'],
+            note: 'Periode baru ' . $data['name'] . ' (' . $data['status'] . ', TW-' . $data['active_quarter'] . ') ditambahkan.',
+            statusLabel: strtoupper($data['status'])
+        );
+
         return redirect()->route('admin.governance.index', ['tab' => 'periods'])
             ->with('ok', 'Periode tahun anggaran ' . $data['year'] . ' berhasil ditambahkan.');
     }
@@ -111,6 +120,14 @@ class AdminGovernanceController extends Controller
             ]);
         });
 
+        AdminActivityLog::record(
+            action: 'period_updated',
+            entityType: 'period',
+            entityCode: (string) $period->year,
+            note: 'Pengaturan periode ' . $period->year . ' diperbarui (Status: ' . $data['status'] . ', Fase: ' . $data['active_phase'] . ', Triwulan: ' . $data['active_quarter'] . ').',
+            statusLabel: strtoupper($data['status']) . ' / TW-' . $data['active_quarter']
+        );
+
         return redirect()->route('admin.governance.index', ['tab' => 'periods'])
             ->with('ok', 'Pengaturan periode ' . $period->year . ' berhasil diperbarui secara real-time.');
     }
@@ -122,6 +139,14 @@ class AdminGovernanceController extends Controller
             : RiskPeriod::STATUS_OPEN;
 
         $period->update(['status' => $nextStatus]);
+
+        AdminActivityLog::record(
+            action: 'period_toggled',
+            entityType: 'period',
+            entityCode: (string) $period->year,
+            note: 'Status sesi periode ' . $period->year . ' diubah menjadi ' . ($nextStatus === 'open' ? 'OPEN (Terbuka)' : 'CLOSED (Terkunci)') . '.',
+            statusLabel: strtoupper($nextStatus)
+        );
 
         return redirect()->route('admin.governance.index', ['tab' => 'periods'])
             ->with('ok', 'Periode ' . $period->year . ' kini berstatus ' . ($nextStatus === 'open' ? 'DIBUKA (Open).' : 'DIKUNCI (Closed).'));
@@ -180,6 +205,15 @@ class AdminGovernanceController extends Controller
             'action_url' => route('risks.index', ['period_year' => $unlockRequest->riskPeriod->year]),
         ]);
 
+        AdminActivityLog::record(
+            action: 'unlock_reviewed',
+            entityType: 'period',
+            entityCode: 'UNLOCK-' . $unlockRequest->riskPeriod->year,
+            note: ($approved ? 'Permohonan buka kunci disetujui.' : 'Permohonan buka kunci ditolak.') . ($adminNote !== '' ? ' Catatan: ' . $adminNote : ''),
+            riskUnitId: $unlockRequest->risk_unit_id,
+            statusLabel: $approved ? 'Disetujui' : 'Ditolak'
+        );
+
         return redirect()->route('admin.governance.index', ['tab' => 'periods'])
             ->with('ok', $approved ? 'Permohonan buka kunci unit telah disetujui.' : 'Permohonan buka kunci ditolak.');
     }
@@ -194,12 +228,20 @@ class AdminGovernanceController extends Controller
 
         $nextOrder = (int) ($data['sort_order'] ?? ((int) RiskCategory::max('sort_order') + 1));
 
-        RiskCategory::create([
+        $createdCat = RiskCategory::create([
             'code' => strtoupper(trim($data['code'])),
             'name' => trim($data['name']),
             'sort_order' => $nextOrder,
             'is_active' => true,
         ]);
+
+        AdminActivityLog::record(
+            action: 'category_created',
+            entityType: 'category',
+            entityCode: $createdCat->code,
+            note: 'Kategori risiko baru ditambahkan: ' . $createdCat->code . ' - ' . $createdCat->name . '.',
+            statusLabel: 'Aktif'
+        );
 
         return redirect()->route('admin.governance.index', ['tab' => 'categories'])
             ->with('ok', 'Kategori risiko ' . strtoupper(trim($data['code'])) . ' berhasil ditambahkan.');
@@ -219,6 +261,14 @@ class AdminGovernanceController extends Controller
             'is_active' => (bool) $data['is_active'],
         ]);
 
+        AdminActivityLog::record(
+            action: 'category_updated',
+            entityType: 'category',
+            entityCode: $category->code,
+            note: 'Kategori risiko ' . $category->code . ' diperbarui menjadi "' . $category->name . '" (' . ($category->is_active ? 'Aktif' : 'Nonaktif') . ').',
+            statusLabel: $category->is_active ? 'Aktif' : 'Nonaktif'
+        );
+
         return redirect()->route('admin.governance.index', ['tab' => 'categories'])
             ->with('ok', 'Kategori risiko ' . $category->code . ' berhasil diperbarui.');
     }
@@ -231,7 +281,16 @@ class AdminGovernanceController extends Controller
         }
 
         $code = $category->code;
+        $name = $category->name;
         $category->delete();
+
+        AdminActivityLog::record(
+            action: 'category_deleted',
+            entityType: 'category',
+            entityCode: $code,
+            note: 'Kategori risiko ' . $code . ' (' . $name . ') dihapus permanen oleh Admin.',
+            statusLabel: 'Dihapus'
+        );
 
         return redirect()->route('admin.governance.index', ['tab' => 'categories'])
             ->with('ok', 'Kategori risiko ' . $code . ' berhasil dihapus permanen.');
@@ -258,7 +317,7 @@ class AdminGovernanceController extends Controller
 
         $programs = $this->parsePrograms($request);
 
-        RiskObjective::create([
+        $createdObj = RiskObjective::create([
             'ss_code' => $ssCode,
             'ss_name' => RiskObjective::SS_CATALOG[$ssCode] ?? ('Sasaran Strategis ' . $ssCode),
             'sk_code' => $skCode,
@@ -271,6 +330,15 @@ class AdminGovernanceController extends Controller
             'is_active' => true,
         ]);
 
+        AdminActivityLog::record(
+            action: 'objective_created',
+            entityType: 'objective',
+            entityCode: $skCode,
+            note: 'Master Sasaran ditambahkan: ' . $ssCode . ' / ' . $skCode . ' - ' . $createdObj->name . '.',
+            riskUnitId: $createdObj->risk_unit_id,
+            statusLabel: 'Aktif'
+        );
+
         return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
             ->with('ok', 'Master Sasaran ' . $skCode . ' berhasil disimpan.');
     }
@@ -279,6 +347,15 @@ class AdminGovernanceController extends Controller
     {
         if ($request->has('toggle_only')) {
             $objective->update(['is_active' => ! $objective->is_active]);
+
+            AdminActivityLog::record(
+                action: 'objective_updated',
+                entityType: 'objective',
+                entityCode: $objective->sk_code ?: $objective->code,
+                note: 'Status Master Sasaran ' . ($objective->sk_code ?: $objective->code) . ' diubah menjadi ' . ($objective->is_active ? 'Aktif' : 'Nonaktif') . '.',
+                riskUnitId: $objective->risk_unit_id,
+                statusLabel: $objective->is_active ? 'Aktif' : 'Nonaktif'
+            );
 
             return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
                 ->with('ok', 'Status Master Sasaran ' . ($objective->sk_code ?: $objective->code) . ' diperbarui.');
@@ -309,6 +386,15 @@ class AdminGovernanceController extends Controller
             'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $objective->is_active,
         ]);
 
+        AdminActivityLog::record(
+            action: 'objective_updated',
+            entityType: 'objective',
+            entityCode: $skCode,
+            note: 'Master Sasaran ' . $skCode . ' (' . $objective->name . ') diperbarui.',
+            riskUnitId: $objective->risk_unit_id,
+            statusLabel: $objective->is_active ? 'Aktif' : 'Nonaktif'
+        );
+
         return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
             ->with('ok', 'Master Sasaran ' . $skCode . ' berhasil diperbarui.');
     }
@@ -321,7 +407,18 @@ class AdminGovernanceController extends Controller
         }
 
         $code = $objective->sk_code ?: $objective->code;
+        $name = $objective->name;
+        $unitId = $objective->risk_unit_id;
         $objective->delete();
+
+        AdminActivityLog::record(
+            action: 'objective_deleted',
+            entityType: 'objective',
+            entityCode: $code,
+            note: 'Master Sasaran ' . $code . ' (' . $name . ') dihapus permanen oleh Admin.',
+            riskUnitId: $unitId,
+            statusLabel: 'Dihapus'
+        );
 
         return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
             ->with('ok', 'Master Sasaran ' . $code . ' berhasil dihapus permanen.');

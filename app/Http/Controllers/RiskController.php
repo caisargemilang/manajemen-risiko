@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdminActivityLog;
 use App\Models\Announcement;
 use App\Models\Risk;
 use App\Models\RiskCategory;
@@ -13,6 +14,7 @@ use App\Models\RiskUnit;
 use App\Models\SystemNotification;
 use App\Models\UnlockRequest;
 use App\Models\User;
+use App\Services\RiskRegisterPdfDocument;
 use App\Services\RiskRegisterSpreadsheet;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -1079,7 +1081,20 @@ class RiskController extends Controller
         abort_if($risk->isLockedByApproval(), 403, 'Risiko yang telah disahkan tidak dapat dihapus.');
 
         $year = $risk->riskPeriod?->year;
+        $code = $risk->code;
+        $event = $risk->event;
+        $unitId = $risk->risk_unit_id;
         $risk->delete();
+
+        AdminActivityLog::record(
+            action: 'risk_deleted',
+            entityType: 'risk',
+            entityCode: $code,
+            note: 'Entri risiko ' . $code . ' (' . $event . ') dihapus oleh unit.',
+            riskUnitId: $unitId,
+            statusLabel: 'Dihapus',
+            actor: $user
+        );
 
         return redirect()->route('risks.index', ['period_year' => $year, 'view_tab' => 'register'])->with('ok', 'Risiko dihapus dari Buku Unit.');
     }
@@ -1123,6 +1138,10 @@ class RiskController extends Controller
 
     public function printPdf(Request $request)
     {
+        if ($request->boolean('download')) {
+            return $this->downloadPdf($request, app(RiskRegisterPdfDocument::class));
+        }
+
         $period = $this->resolveSelectedPeriod($request);
         $risks = $this->riskQueryForCurrentUser($request, $period)
             ->get()
@@ -1150,6 +1169,25 @@ class RiskController extends Controller
                 ? 'Konsolidasi Seluruh Unit Kerja ITPLN (' . $period->year . ')'
                 : ($request->user()->riskUnit?->name ?? $request->user()->name),
             'autoPrint' => ! $request->boolean('preview'),
+        ]);
+    }
+
+    public function downloadPdf(Request $request, RiskRegisterPdfDocument $pdfGenerator): Response
+    {
+        $period = $this->resolveSelectedPeriod($request);
+        $risks = $this->riskQueryForCurrentUser($request, $period)->get();
+        $isAdmin = $request->user()->isAdmin();
+        $scopeLabel = $isAdmin
+            ? 'Konsolidasi Seluruh Unit Kerja ITPLN (' . $period->year . ')'
+            : ($request->user()->riskUnit?->name ?? $request->user()->name);
+
+        $binary = $pdfGenerator->generate($risks, (int) $period->year, $scopeLabel, $isAdmin);
+        $filename = 'report-risk-register-itpln-' . $period->year . '.pdf';
+
+        return response($binary, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Cache-Control' => 'no-store, max-age=0',
         ]);
     }
 

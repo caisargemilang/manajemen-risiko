@@ -184,6 +184,22 @@
                         <span>Akun Unit 2026</span>
                     </span>
                 </a>
+
+                @php
+                    $isMaint = request()->routeIs('admin.maintenance.*');
+                    $maintActive = (bool) ($navMaintenanceEnabled ?? false);
+                @endphp
+                <a href="{{ route('admin.maintenance.index') }}" @if ($isMaint) aria-current="page" @endif class="{{ $baseLinkClass }} {{ $isMaint ? $activeClass : $inactiveClass }}">
+                    <span class="flex items-center gap-3">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z"/>
+                        </svg>
+                        <span>Mode Maintenance</span>
+                    </span>
+                    @if ($maintActive)
+                        <span class="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold {{ $isMaint ? 'bg-[#071B2C] text-white' : 'bg-[#F5B700] text-[#071B2C]' }}">AKTIF</span>
+                    @endif
+                </a>
             </div>
         @endif
     </nav>

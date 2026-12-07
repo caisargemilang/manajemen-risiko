@@ -26,6 +26,19 @@
         <link href="https://fonts.bunny.net/css?family=figtree:400,500,600,700&display=swap" rel="stylesheet" />
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        <style>
+            @media (max-height: 520px) {
+                .login-header-inner { padding-top: 0.5rem !important; padding-bottom: 0.25rem !important; }
+                .login-logo-img { height: 1.5rem !important; }
+                .login-main-grid { padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; gap: 0.75rem !important; align-items: start !important; }
+                .login-card-box { padding: 0.875rem 1rem !important; }
+                .login-card-title { font-size: 1rem !important; line-height: 1.3 !important; }
+                .login-card-subtitle { display: none !important; }
+                .login-card-body { margin-top: 0.5rem !important; }
+                .login-form-stack { gap: 0.5rem !important; }
+                .login-form-stack > * + * { margin-top: 0.5rem !important; }
+            }
+        </style>
     </head>
     <body class="font-sans antialiased text-slate-900 dark:text-slate-100" style="background-color:#071B2C;">
         <a href="#email" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[60] focus:rounded-md focus:bg-white focus:px-4 focus:py-2.5 focus:text-sm focus:font-bold focus:text-slate-950">
@@ -47,7 +60,7 @@
 
             {{-- Bilah kepala institusi --}}
             <header data-login-nav class="relative z-10">
-                <div class="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-5 pt-5 sm:px-8 lg:px-12">
+                <div class="login-header-inner mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-5 pt-5 sm:px-8 lg:px-12">
                     <a href="{{ route('login') }}" class="inline-flex min-h-[2.75rem] items-center gap-3.5 rounded-lg">
                         <span class="inline-flex items-center rounded-xl bg-white px-3.5 py-2 shadow-sm">
                             <img src="/images/logo_pln.png"
@@ -55,7 +68,7 @@
                                  width="1024"
                                  height="494"
                                  fetchpriority="high"
-                                 class="h-8 w-auto object-contain sm:h-9">
+                                 class="login-logo-img h-8 w-auto object-contain sm:h-9">
                         </span>
                         <span class="hidden sm:block">
                             <span class="block text-xs font-bold uppercase tracking-wider text-white">Institut Teknologi PLN (ITPLN)</span>
@@ -83,7 +96,7 @@
             </header>
 
             {{-- Konten utama satu layar: Kartu autentikasi diprioritaskan di viewport kecil agar langsung terlihat --}}
-            <main id="main-content" class="relative z-10 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-6 px-4 py-4 sm:gap-8 sm:px-8 sm:py-6 lg:grid-cols-[minmax(0,1fr)_27.5rem] lg:gap-14 lg:px-12">
+            <main id="main-content" class="login-main-grid relative z-10 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-6 px-4 py-4 sm:gap-8 sm:px-8 sm:py-6 lg:grid-cols-[minmax(0,1fr)_27.5rem] lg:gap-14 lg:px-12">
                 <section class="order-last min-w-0 max-w-2xl text-white lg:order-first" aria-labelledby="site-title">
                     <p data-login-reveal class="font-mono text-xs font-semibold uppercase tracking-wider text-teal-300">
                         ISO 31000 · SK-6/DKU.MBU/10/2023 · Organisasi ITPLN 2026
@@ -116,10 +129,10 @@
                 <section id="login-card"
                          data-login-card
                          aria-labelledby="login-heading"
-                         class="order-first w-full max-w-md justify-self-center rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824] sm:p-8 lg:order-last lg:justify-self-end">
-                    <h2 id="login-heading" data-login-form-item class="text-xl font-bold text-slate-950 dark:text-white">{{ $cardTitle }}</h2>
-                    <p data-login-form-item class="mt-1.5 text-sm leading-6 text-slate-600 dark:text-slate-300">{{ $cardSubtitle }}</p>
-                    <div data-login-form-item class="mt-6">
+                         class="login-card-box order-first w-full max-w-md justify-self-center rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824] sm:p-8 lg:order-last lg:justify-self-end">
+                    <h2 id="login-heading" data-login-form-item class="login-card-title text-xl font-bold text-slate-950 dark:text-white">{{ $cardTitle }}</h2>
+                    <p data-login-form-item class="login-card-subtitle mt-1.5 text-sm leading-6 text-slate-600 dark:text-slate-300">{{ $cardSubtitle }}</p>
+                    <div data-login-form-item class="login-card-body mt-6">
                         {{ $slot }}
                     </div>
                 </section>

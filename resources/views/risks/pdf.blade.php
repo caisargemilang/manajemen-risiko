@@ -181,10 +181,16 @@
                     <p class="text-xs text-slate-200">Pilih Destination: "Save as PDF / Simpan sebagai PDF".</p>
                 </div>
             </div>
-            <button type="button" onclick="window.print()" class="inline-flex min-h-[2.75rem] items-center gap-2 rounded-md bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-teal-600">
-                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v6H6v-6Z"/></svg>
-                <span>Cetak / Simpan PDF</span>
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="{{ route('risks.pdf.download', array_merge(request()->except('preview'), ['period_year' => $docYear])) }}" class="inline-flex min-h-[2.75rem] items-center gap-2 rounded-md border border-white/40 bg-white px-4 py-2 text-xs font-bold text-[#083A52] hover:bg-slate-100">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                    <span>Unduh File PDF (.pdf)</span>
+                </a>
+                <button type="button" onclick="window.print()" class="inline-flex min-h-[2.75rem] items-center gap-2 rounded-md bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-teal-600">
+                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v6H6v-6Z"/></svg>
+                    <span>Cetak / Simpan PDF</span>
+                </button>
+            </div>
         </nav>
     </header>
 

@@ -140,6 +140,11 @@
                                         class="inline-flex min-h-[2.75rem] items-center rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
                                     Hapus
                                 </button>
+                            @else
+                                <span class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400"
+                                      title="Unit yang memiliki akun atau entri risiko tidak dapat dihapus permanen demi keutuhan data; gunakan Nonaktifkan.">
+                                    Tertaut akun/risiko
+                                </span>
                             @endif
                         </div>
                     </div>

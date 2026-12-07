@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdminActivityLog;
 use App\Models\RiskUnit;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,7 +36,7 @@ class RiskUnitController extends Controller
         $positions = $this->parsePositions($data['positions_text'] ?? '', $data['name'], $data['head_title'] ?? null);
         $code = strtoupper(trim((string) ($data['code'] ?? ''))) ?: strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $data['name']), 0, 8) ?: 'UNIT');
 
-        RiskUnit::create([
+        $createdUnit = RiskUnit::create([
             'code' => $code,
             'name' => $data['name'],
             'parent_group' => $data['parent_group'] ?: 'Rektorat',
@@ -44,6 +45,15 @@ class RiskUnitController extends Controller
             'positions' => $positions,
             'is_active' => true,
         ]);
+
+        AdminActivityLog::record(
+            action: 'unit_created',
+            entityType: 'unit',
+            entityCode: $createdUnit->code,
+            note: 'Unit kerja baru ditambahkan: ' . $createdUnit->code . ' - ' . $createdUnit->name . '.',
+            riskUnitId: $createdUnit->id,
+            statusLabel: 'Aktif'
+        );
 
         return redirect()->route('admin.risk-units.index')->with('ok', 'Unit kerja beserta nomenklatur jabatan pemilik risiko 2026 berhasil ditambahkan.');
     }
@@ -71,6 +81,15 @@ class RiskUnitController extends Controller
                 'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $riskUnit->is_active,
             ]);
 
+            AdminActivityLog::record(
+                action: 'unit_updated',
+                entityType: 'unit',
+                entityCode: $riskUnit->code,
+                note: 'Data unit kerja ' . $riskUnit->name . ' diperbarui.',
+                riskUnitId: $riskUnit->id,
+                statusLabel: $riskUnit->is_active ? 'Aktif' : 'Nonaktif'
+            );
+
             return redirect()->route('admin.risk-units.index')->with('ok', 'Data Unit Kerja ' . $riskUnit->name . ' diperbarui.');
         }
 
@@ -79,6 +98,15 @@ class RiskUnitController extends Controller
         ]);
 
         $riskUnit->update(['is_active' => $data['is_active']]);
+
+        AdminActivityLog::record(
+            action: 'unit_updated',
+            entityType: 'unit',
+            entityCode: $riskUnit->code,
+            note: 'Status unit kerja ' . $riskUnit->name . ' diubah menjadi ' . ($data['is_active'] ? 'Aktif' : 'Nonaktif') . '.',
+            riskUnitId: $riskUnit->id,
+            statusLabel: $data['is_active'] ? 'Aktif' : 'Nonaktif'
+        );
 
         return redirect()->route('admin.risk-units.index')->with('ok', $data['is_active']
             ? 'Unit pemilik risiko diaktifkan.'
@@ -92,8 +120,17 @@ class RiskUnitController extends Controller
                 ->withErrors(['risk_unit' => 'Unit kerja ' . $riskUnit->name . ' masih memiliki risiko atau akun tertaut. Nonaktifkan unit alih-alih menghapus permanen.']);
         }
 
+        $code = $riskUnit->code ?: 'UNIT';
         $name = $riskUnit->name;
         $riskUnit->delete();
+
+        AdminActivityLog::record(
+            action: 'unit_deleted',
+            entityType: 'unit',
+            entityCode: $code,
+            note: 'Unit kerja ' . $code . ' (' . $name . ') dihapus permanen oleh Admin.',
+            statusLabel: 'Dihapus'
+        );
 
         return redirect()->route('admin.risk-units.index')
             ->with('ok', 'Unit kerja ' . $name . ' berhasil dihapus permanen.');

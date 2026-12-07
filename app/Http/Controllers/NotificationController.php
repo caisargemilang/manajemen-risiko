@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdminActivityLog;
 use App\Models\RiskUnit;
 use App\Models\SystemNotification;
 use Illuminate\Http\JsonResponse;
@@ -18,7 +19,11 @@ class NotificationController extends Controller
         $filter = $request->query('filter', 'active');
 
         $query = $filter === 'all'
-            ? SystemNotification::visibleTo($user)
+            ? ($user->isAdmin()
+                ? SystemNotification::query()->where(function ($q) use ($user): void {
+                    $q->where('for_admin', true)->orWhere('sender_id', $user->id);
+                })
+                : SystemNotification::visibleTo($user))
             : SystemNotification::activeInBell($user);
 
         $notifications = $query->with(['sender', 'recipientRiskUnit', 'risk'])
@@ -135,6 +140,14 @@ class NotificationController extends Controller
                 ]);
             }
 
+            AdminActivityLog::record(
+                action: 'notification_sent',
+                entityType: 'notification',
+                entityCode: 'BROADCAST',
+                note: 'Notifikasi broadcast global dikirim ke ' . count($unitIds) . ' unit: ' . $data['title'],
+                statusLabel: 'Global'
+            );
+
             return back()->with('ok', 'Notifikasi global (broadcast) berhasil dikirim ke seluruh ' . count($unitIds) . ' unit kerja aktif.');
         }
 
@@ -153,6 +166,35 @@ class NotificationController extends Controller
             ]);
         }
 
+        AdminActivityLog::record(
+            action: 'notification_sent',
+            entityType: 'notification',
+            entityCode: 'PRIVAT',
+            note: 'Notifikasi privat dikirim ke ' . count($unitIds) . ' unit: ' . $data['title'],
+            riskUnitId: count($unitIds) === 1 ? $unitIds[0] : null,
+            statusLabel: 'Privat'
+        );
+
         return back()->with('ok', 'Pemberitahuan privat berhasil dikirim ke ' . count($unitIds) . ' unit kerja.');
+    }
+
+    public function destroy(Request $request, SystemNotification $notification): RedirectResponse
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+
+        $title = $notification->title;
+        $unitId = $notification->recipient_risk_unit_id;
+        $notification->delete();
+
+        AdminActivityLog::record(
+            action: 'notification_deleted',
+            entityType: 'notification',
+            entityCode: 'NOTIF-' . $notification->id,
+            note: 'Notifikasi "' . $title . '" dihapus oleh Admin.',
+            riskUnitId: $unitId,
+            statusLabel: 'Dihapus'
+        );
+
+        return back()->with('ok', 'Notifikasi berhasil dihapus.');
     }
 }

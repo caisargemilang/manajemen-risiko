@@ -3,13 +3,13 @@
     card-subtitle="Akun dikunci berdasarkan Unit Kerja masing-masing agar pengisian kategori risiko antar-unit tetap terisolasi.">
     <x-auth-session-status class="mb-4" :status="session('status')" />
 
-    <form method="POST" action="{{ route('login') }}" x-data="loginForm" @submit="handleSubmit($event)" class="space-y-4">
+    <form method="POST" action="{{ route('login') }}" x-data="loginForm" @submit="handleSubmit($event)" class="login-form-stack space-y-4">
         @csrf
 
         <div>
             <x-input-label for="email" value="Alamat Email Akun Unit Kerja" />
             <x-text-input id="email" x-ref="emailInput" class="mt-1 block w-full" type="email" name="email" :value="old('email')"
-                          placeholder="contoh: ften@itpln.test" required autofocus autocomplete="username" />
+                          placeholder="contoh: ften@itpln.test" required autofocus autocomplete="email" />
             <x-input-error :messages="$errors->get('email')" class="mt-2" />
         </div>
 

@@ -429,4 +429,103 @@ class QaBatchOneFixesTest extends TestCase
             ->assertSee('z-[70]', false)
             ->assertSee('text-slate-900', false);
     }
+
+    public function test_batch3_maintenance_mode_expanded_audit_trail_binary_pdf_and_notification_delete(): void
+    {
+        $admin = $this->createAdmin();
+        [$bpsrUser, $bpsr] = $this->createUnitUser('BPSR');
+
+        // B3: Maintenance Mode ON -> Unit gets 503, Admin stays allowed, /login stays allowed -> OFF restores 200
+        $this->actingAs($admin)
+            ->get(route('admin.maintenance.index'))
+            ->assertOk()
+            ->assertSee('Mode Maintenance Sistem');
+
+        $this->actingAs($admin)
+            ->put(route('admin.maintenance.update'), [
+                'enabled' => '1',
+                'message' => 'Pemeliharaan sinkronisasi data Risk Register 2026.',
+                'until' => '08/12/2026 14:00 WIB',
+            ])
+            ->assertRedirect(route('admin.maintenance.index'));
+
+        $this->actingAs($bpsrUser)
+            ->get('/dashboard')
+            ->assertStatus(503)
+            ->assertSee('Pemeliharaan sinkronisasi data Risk Register 2026.')
+            ->assertSee('08/12/2026 14:00 WIB');
+
+        $this->actingAs($admin)
+            ->get('/dashboard')
+            ->assertOk()
+            ->assertSee('Mode Maintenance sedang AKTIF');
+
+        $this->actingAs($admin)
+            ->put(route('admin.maintenance.update'), [
+                'enabled' => '0',
+                'message' => 'Sistem normal kembali.',
+            ])
+            ->assertRedirect(route('admin.maintenance.index'));
+
+        $this->actingAs($bpsrUser)
+            ->get('/dashboard')
+            ->assertOk();
+
+        // N3 + Bab 6: Admin master actions & notification delete are recorded in Audit Trail
+        $this->actingAs($admin)
+            ->post(route('admin.governance.categories.store'), [
+                'code' => 'KR-AUD1',
+                'name' => 'Kategori Audit Trail',
+            ])
+            ->assertRedirect();
+
+        $createdCat = RiskCategory::where('code', 'KR-AUD1')->firstOrFail();
+        $this->actingAs($admin)
+            ->delete(route('admin.governance.categories.destroy', $createdCat))
+            ->assertRedirect();
+
+        $this->actingAs($admin)
+            ->post(route('notifications.direct-notice'), [
+                'notice_scope' => 'targeted',
+                'risk_unit_ids' => [$bpsr->id],
+                'title' => 'Notif Uji Hapus Admin',
+                'message' => 'Pesan uji untuk dihapus oleh Admin.',
+            ])
+            ->assertRedirect();
+
+        $sentNotif = \App\Models\SystemNotification::where('title', 'Notif Uji Hapus Admin')->firstOrFail();
+        $this->actingAs($admin)
+            ->delete(route('notifications.destroy', $sentNotif))
+            ->assertRedirect();
+        $this->assertDatabaseMissing('system_notifications', ['id' => $sentNotif->id]);
+
+        $auditPage = $this->actingAs($admin)->get(route('admin.audit-trail.index'))->assertOk();
+        $auditPage->assertSee('Kategori Risiko Ditambahkan')
+            ->assertSee('Kategori Risiko Dihapus Permanen')
+            ->assertSee('Status Mode Maintenance Diubah')
+            ->assertSee('Notifikasi Dihapus oleh Admin');
+
+        // m8: Direct downloadable binary PDF (%PDF-1.4) works for both Admin and Unit
+        $pdfAdmin = $this->actingAs($admin)->get(route('risks.pdf.download'))->assertOk();
+        $this->assertSame('application/pdf', $pdfAdmin->headers->get('Content-Type'));
+        $this->assertStringContainsString('attachment; filename="report-risk-register-itpln-2026.pdf"', (string) $pdfAdmin->headers->get('Content-Disposition'));
+        $this->assertStringStartsWith('%PDF-1.4', $pdfAdmin->getContent());
+        $this->assertStringEndsWith('%%EOF', $pdfAdmin->getContent());
+
+        $pdfUnit = $this->actingAs($bpsrUser)->get('/risks-pdf?download=1')->assertOk();
+        $this->assertSame('application/pdf', $pdfUnit->headers->get('Content-Type'));
+        $this->assertStringStartsWith('%PDF-1.4', $pdfUnit->getContent());
+
+        // m9 + N2 + N5: Login short viewport compact styles + email autocomplete + unit linked hint
+        auth()->logout();
+        $this->get('/login')
+            ->assertOk()
+            ->assertSee('max-height: 520px', false)
+            ->assertSee('autocomplete="email"', false);
+
+        $this->actingAs($admin)
+            ->get(route('admin.risk-units.index'))
+            ->assertOk()
+            ->assertSee('Tertaut akun/risiko');
+    }
 }

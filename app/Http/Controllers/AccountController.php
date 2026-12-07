@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdminActivityLog;
 use App\Models\RiskUnit;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
@@ -72,6 +73,15 @@ class AccountController extends Controller
         $unit->must_change_password = true;
         $unit->save();
 
+        AdminActivityLog::record(
+            action: 'account_created',
+            entityType: 'account',
+            entityCode: $unit->email,
+            note: 'Akun unit kerja baru dibuat: ' . $unit->name . ' (' . $unit->email . ').',
+            riskUnitId: $unit->risk_unit_id,
+            statusLabel: 'Dibuat'
+        );
+
         return redirect()->route('admin.accounts.index')->with('ok', 'Akun Unit Kerja ' . $unit->name . ' berhasil dibuat dan dikunci pada unit terkait.');
     }
 
@@ -88,6 +98,15 @@ class AccountController extends Controller
             'risk_unit_id' => (int) $data['risk_unit_id'],
             'name' => $data['name'],
         ]);
+
+        AdminActivityLog::record(
+            action: 'account_updated',
+            entityType: 'account',
+            entityCode: $user->email,
+            note: 'Tautan Unit Kerja untuk akun ' . $user->email . ' diperbarui.',
+            riskUnitId: (int) $data['risk_unit_id'],
+            statusLabel: 'Diperbarui'
+        );
 
         return redirect()->route('admin.accounts.index')->with('ok', 'Tautan Unit Kerja untuk akun ' . $user->email . ' berhasil diperbarui.');
     }
@@ -106,6 +125,15 @@ class AccountController extends Controller
         $user->password = Hash::make($data['password']);
         $user->must_change_password = true;
         $user->save();
+
+        AdminActivityLog::record(
+            action: 'password_reset',
+            entityType: 'account',
+            entityCode: $user->email,
+            note: 'Kata sandi akun unit ' . $user->name . ' (' . $user->email . ') diatur ulang oleh Admin.',
+            riskUnitId: $user->risk_unit_id,
+            statusLabel: 'Reset Sandi'
+        );
 
         return redirect()->route('admin.accounts.index')->with('ok', 'Kata sandi akun ' . $user->name . ' berhasil diatur ulang.');
     }

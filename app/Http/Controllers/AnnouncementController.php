@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AdminActivityLog;
 use App\Models\Announcement;
 use App\Models\RiskUnit;
 use App\Models\SystemNotification;
@@ -66,6 +67,15 @@ class AnnouncementController extends Controller
             ]);
         }
 
+        AdminActivityLog::record(
+            action: 'announcement_created',
+            entityType: 'announcement',
+            entityCode: 'POST-' . $announcement->id,
+            note: 'Pengumuman diterbitkan (' . ($data['scope'] === Announcement::SCOPE_GLOBAL ? 'Global' : 'Tertarget ' . count($targetIds) . ' unit') . '): ' . $announcement->title,
+            riskUnitId: count($targetIds) === 1 ? $targetIds[0] : null,
+            statusLabel: 'Aktif'
+        );
+
         return redirect()->route('admin.announcements.index')
             ->with('ok', 'Pengumuman berhasil disiarkan sesuai cakupan penerima.');
     }
@@ -74,13 +84,31 @@ class AnnouncementController extends Controller
     {
         $announcement->update(['is_active' => ! $announcement->is_active]);
 
+        AdminActivityLog::record(
+            action: 'announcement_toggled',
+            entityType: 'announcement',
+            entityCode: 'POST-' . $announcement->id,
+            note: 'Status pengumuman "' . $announcement->title . '" diubah menjadi ' . ($announcement->is_active ? 'Aktif' : 'Nonaktif') . '.',
+            statusLabel: $announcement->is_active ? 'Aktif' : 'Nonaktif'
+        );
+
         return redirect()->route('admin.announcements.index')
             ->with('ok', $announcement->is_active ? 'Pengumuman diaktifkan.' : 'Pengumuman dinonaktifkan.');
     }
 
     public function destroy(Announcement $announcement): RedirectResponse
     {
+        $postCode = 'POST-' . $announcement->id;
+        $postTitle = $announcement->title;
         $announcement->delete();
+
+        AdminActivityLog::record(
+            action: 'announcement_deleted',
+            entityType: 'announcement',
+            entityCode: $postCode,
+            note: 'Pengumuman "' . $postTitle . '" dihapus permanen oleh Admin.',
+            statusLabel: 'Dihapus'
+        );
 
         return redirect()->route('admin.announcements.index')
             ->with('ok', 'Pengumuman dihapus.');

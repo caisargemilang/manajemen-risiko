@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Models\RiskPeriod;
 use App\Models\SystemNotification;
+use App\Models\SystemSetting;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
@@ -45,6 +46,7 @@ class AppServiceProvider extends ServiceProvider
                 'navActivePeriod' => $activePeriod,
                 'navUnreadCount' => $unreadCount,
                 'navRecentNotifications' => $recentNotifications,
+                'navMaintenanceEnabled' => SystemSetting::isMaintenanceEnabled(),
             ]);
         });
     }
