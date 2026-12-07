@@ -305,4 +305,87 @@ class QaBatchOneFixesTest extends TestCase
         $filteredPage = $this->actingAs($admin)->get(route('admin.accounts.index', ['q' => 'bpsr@itpln.test']));
         $filteredPage->assertOk()->assertSee('bpsr@itpln.test');
     }
+
+    public function test_sidebar_pusat_notifikasi_tandai_dibaca_sudah_sesuai_audit_filter_and_no_itpln_code_prefix(): void
+    {
+        $admin = $this->createAdmin();
+        [$bpsrUser, $bpsr] = $this->createUnitUser('BPSR');
+        $cat = RiskCategory::where('code', 'KR-01')->firstOrFail();
+
+        // 1. Sidebar kiri + menu baru Pusat Notifikasi + bar Tandai telah dibaca
+        $dash = $this->actingAs($admin)->get(route('dashboard'))->assertOk();
+        $dash->assertSee('Navigasi sidebar utama')
+            ->assertSee('Pusat Notifikasi')
+            ->assertSee('Document')
+            ->assertSee('Tandai telah dibaca');
+
+        // 2. Pengumuman beruntun (5 item -> klik 1x Tandai telah dibaca -> menjadi 4)
+        for ($i = 1; $i <= 5; $i++) {
+            $this->actingAs($admin)->post(route('admin.announcements.store'), [
+                'title' => 'Pengumuman Uji #' . $i,
+                'label' => 'Siklus Tahunan',
+                'body' => 'Isi pengumuman uji nomor ' . $i,
+                'scope' => Announcement::SCOPE_TARGETED,
+                'risk_unit_ids' => [$bpsr->id],
+            ])->assertRedirect();
+        }
+
+        $pollBefore = $this->actingAs($bpsrUser)->getJson(route('notifications.poll'))->assertOk()->json();
+        $this->assertSame(5, $pollBefore['unread_count']);
+
+        $firstItem = $pollBefore['items'][0];
+        $this->assertFalse($firstItem['requires_action']);
+
+        $markRes = $this->actingAs($bpsrUser)->postJson($firstItem['read_url'])->assertOk()->json();
+        $this->assertSame(4, $markRes['unread_count']);
+
+        // 3. Kode risiko baru tidak memuat awalan ITPLN- dan tombol validasi berlabel "Sudah Sesuai"
+        $generatedCode = Risk::nextCode($cat->id, $bpsr->id, 2026);
+        $this->assertSame('2026-KR-01-BPSR-01', $generatedCode);
+        $this->assertStringNotContainsString('ITPLN', $generatedCode);
+
+        $period = RiskPeriod::current();
+        $risk = Risk::create([
+            'user_id' => $bpsrUser->id,
+            'risk_period_id' => $period->id,
+            'risk_unit_id' => $bpsr->id,
+            'risk_category_id' => $cat->id,
+            'category' => $cat->sort_order,
+            'code' => $generatedCode,
+            'ss_code' => 'SS 01',
+            'sk_code' => 'SS01-SK01',
+            'objective_code' => 'SS01-SK01',
+            'objective' => 'Sasaran Uji',
+            'kpi_indicator' => 'Indikator Uji',
+            'work_program' => 'Program Uji',
+            'event' => 'Risiko Uji Sudah Sesuai',
+            'cause' => 'Penyebab Uji',
+            'source' => 'Internal',
+            'impact_desc' => 'Dampak Uji',
+            'owner' => 'Kepala Bagian BPSR',
+            'related_unit' => 'Internal Unit Sendiri',
+            'control' => 'SOP Uji',
+            'li' => 2, 'ii' => 2, 'lr' => 2, 'ir' => 2, 'lt' => 1, 'it' => 2,
+            'option' => 'Reducing', 'action' => 'Aksi Uji', 'pic' => 'Kepala Bagian BPSR',
+            'review_status' => Risk::REVIEW_PENDING,
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('risks.index'))
+            ->assertOk()
+            ->assertSee('Sudah Sesuai')
+            ->assertDontSee('Setujui (Validasi Admin)');
+
+        // 4. Audit Trail menampilkan pemilih filter cepat per unit
+        $this->actingAs($admin)->post(route('risks.review', $risk), [
+            'review_status' => Risk::REVIEW_APPROVED,
+        ])->assertRedirect();
+
+        $this->actingAs($admin)
+            ->get(route('admin.audit-trail.index'))
+            ->assertOk()
+            ->assertSee('Filter Cepat Unit Memiliki Riwayat')
+            ->assertSee('Sudah Sesuai (Validasi Admin)')
+            ->assertSee($generatedCode);
+    }
 }

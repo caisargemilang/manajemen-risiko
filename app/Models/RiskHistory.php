@@ -53,7 +53,7 @@ class RiskHistory extends Model
             self::ACTION_REVISED_BY_UNIT => 'Revisi Dikirim Ulang oleh Unit',
             self::ACTION_MONITORING_UPDATED => 'Pembaruan Monitoring & Realisasi',
             self::ACTION_EVIDENCE_UPLOADED => 'Unggah Dokumen Evidence',
-            self::ACTION_APPROVED => 'Disetujui Admin (Validasi)',
+            self::ACTION_APPROVED => 'Sudah Sesuai (Validasi Admin)',
             self::ACTION_REVISION_REQUESTED => 'Dikembalikan untuk Revisi oleh Admin',
             self::ACTION_REJECTED => 'Ditolak oleh Admin',
             self::ACTION_UNLOCKED => 'Kunci Formulir Dibuka oleh Admin',

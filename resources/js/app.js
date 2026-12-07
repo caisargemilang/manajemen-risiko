@@ -245,6 +245,7 @@ Alpine.data('notificationBell', (config = {}) => ({
     open: false,
     unreadCount: Number(config.unreadCount ?? 0),
     items: config.initialItems || [],
+    busyIds: [],
     pollUrl: config.pollUrl || '/notifications/poll',
     timer: null,
     init() {
@@ -255,6 +256,11 @@ Alpine.data('notificationBell', (config = {}) => ({
             }
         }, 12000);
         window.addEventListener('focus', () => this.refresh());
+    },
+    emitCount() {
+        window.dispatchEvent(new CustomEvent('notifications-updated', {
+            detail: { unreadCount: this.unreadCount },
+        }));
     },
     async refresh() {
         try {
@@ -268,8 +274,43 @@ Alpine.data('notificationBell', (config = {}) => ({
             if (Array.isArray(payload.items)) {
                 this.items = payload.items;
             }
+            this.emitCount();
         } catch (_) {
             // Abaikan gangguan jaringan sementara saat polling latar.
+        }
+    },
+    async markAsRead(item) {
+        if (!item || item.requires_action || !item.read_url || this.busyIds.includes(item.id)) {
+            return;
+        }
+        const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        this.busyIds = [...this.busyIds, item.id];
+
+        try {
+            const res = await window.fetch(item.read_url, {
+                method: 'POST',
+                headers: {
+                    Accept: 'application/json',
+                    'X-CSRF-TOKEN': csrf,
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                credentials: 'same-origin',
+            });
+            if (res.ok) {
+                const data = await res.json();
+                this.items = this.items.filter((entry) => entry.id !== item.id);
+                this.unreadCount = typeof data.unread_count === 'number'
+                    ? data.unread_count
+                    : Math.max(0, this.unreadCount - 1);
+                this.emitCount();
+                if (this.items.length < 8 && this.unreadCount > this.items.length) {
+                    this.refresh();
+                }
+            }
+        } catch (_) {
+            // Abaikan kegagalan jaringan sementara.
+        } finally {
+            this.busyIds = this.busyIds.filter((id) => id !== item.id);
         }
     },
     async handleClick(item, fallbackUrl) {
@@ -279,6 +320,7 @@ Alpine.data('notificationBell', (config = {}) => ({
         if (!item.requires_action && item.read_url) {
             this.items = this.items.filter((entry) => entry.id !== item.id);
             this.unreadCount = Math.max(0, this.unreadCount - 1);
+            this.emitCount();
             try {
                 const res = await window.fetch(item.read_url, {
                     method: 'POST',
@@ -294,6 +336,7 @@ Alpine.data('notificationBell', (config = {}) => ({
                     const data = await res.json();
                     if (typeof data.unread_count === 'number') {
                         this.unreadCount = data.unread_count;
+                        this.emitCount();
                     }
                 }
             } catch (_) {

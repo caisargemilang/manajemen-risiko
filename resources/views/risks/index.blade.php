@@ -1126,7 +1126,7 @@
                     <input type="hidden" name="view_tab" value="register">
                     <div class="sm:col-span-2">
                         <label for="flt_q" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Cari Kode / Peristiwa / SS / SK</label>
-                        <input id="flt_q" type="search" name="q" value="{{ $searchQuery }}" placeholder="Ketik kode ITPLN atau kata kunci..." class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+                        <input id="flt_q" type="search" name="q" value="{{ $searchQuery }}" placeholder="Ketik kode risiko atau kata kunci..." class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
                     </div>
 
                     @if ($isAdmin)
@@ -1374,8 +1374,8 @@
                                                                     <textarea name="review_note" required maxlength="2000" rows="2" class="mt-1 w-full rounded border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100" placeholder="Wajib isi dasar penerimaan risiko luar appetite"></textarea>
                                                                 </label>
                                                             @endif
-                                                            <button type="submit" class="min-h-[2.5rem] w-full rounded-md bg-[#0F766E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800">
-                                                                Setujui (Validasi Admin)
+                                                            <button type="submit" class="min-h-[2.75rem] w-full rounded-md bg-[#0F766E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800">
+                                                                Sudah Sesuai
                                                             </button>
                                                         </form>
 

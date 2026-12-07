@@ -404,7 +404,7 @@ class Risk extends Model
             ->count() + 1;
 
         do {
-            $code = sprintf('ITPLN-%s%s%s-%02d', $yearPrefix, $krCode, $unitPrefix, $n++);
+            $code = sprintf('%s%s%s-%02d', $yearPrefix, $krCode, $unitPrefix, $n++);
         } while (self::where('code', $code)->exists());
 
         return $code;

@@ -74,7 +74,7 @@ class RiskWorkflowTest extends TestCase
             ->assertRedirect(route('risks.index', ['period_year' => 2026]));
 
         $this->assertDatabaseHas('risks', [
-            'code' => 'ITPLN-2026-KR-03-FTEN-01',
+            'code' => '2026-KR-03-FTEN-01',
             'risk_category_id' => $cat3->id,
             'risk_unit_id' => $ftenUnit->id,
             'owner' => 'Dekan FTEN',

@@ -29,35 +29,42 @@
             Lewati ke konten utama
         </a>
 
-        <div class="flex min-h-[100dvh] flex-col">
-            @include('layouts.navigation')
+        <div x-data="{ sidebarOpen: false }"
+             @keydown.escape.window="sidebarOpen = false"
+             class="flex min-h-[100dvh] w-full">
 
-            @if (isset($header))
-                <header class="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27] print:hidden">
-                    <div class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
-                        {{ $header }}
-                    </div>
-                </header>
-            @endif
+            @include('layouts.sidebar')
 
-            <main id="main-content" class="flex-1">
-                {{ $slot }}
-            </main>
+            <div class="flex min-h-[100dvh] min-w-0 flex-1 flex-col">
+                @include('layouts.navigation')
 
-            <footer class="mt-12 border-t border-slate-200 bg-white py-5 text-xs text-slate-700 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 print:hidden">
-                <div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
-                    <div>
-                        <span class="font-semibold text-slate-900 dark:text-slate-100">Sistem Manajemen Risiko ISO 31000</span>
-                        <span class="mx-1.5 text-slate-400">·</span>
-                        <span>Institut Teknologi PLN (ITPLN)</span>
-                        <span class="mx-1.5 text-slate-400">·</span>
-                        <span class="font-mono">SK-6/DKU.MBU/10/2023</span>
+                @if (isset($header))
+                    <header class="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27] print:hidden">
+                        <div class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+                            {{ $header }}
+                        </div>
+                    </header>
+                @endif
+
+                <main id="main-content" class="min-w-0 flex-1">
+                    {{ $slot }}
+                </main>
+
+                <footer class="mt-12 border-t border-slate-200 bg-white py-5 text-xs text-slate-700 dark:border-slate-800 dark:bg-[#111B27] dark:text-slate-300 print:hidden">
+                    <div class="mx-auto flex max-w-7xl flex-col gap-3 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
+                        <div>
+                            <span class="font-semibold text-slate-900 dark:text-slate-100">Sistem Manajemen Risiko ISO 31000</span>
+                            <span class="mx-1.5 text-slate-400">·</span>
+                            <span>Institut Teknologi PLN (ITPLN)</span>
+                            <span class="mx-1.5 text-slate-400">·</span>
+                            <span class="font-mono">SK-6/DKU.MBU/10/2023</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-4 font-medium">
+                            <a href="{{ route('risks.template.excel') }}" class="underline underline-offset-4 hover:text-[#0F766E] dark:hover:text-teal-300">Unduh Template Excel Kosong (.xlsx)</a>
+                        </div>
                     </div>
-                    <div class="flex flex-wrap items-center gap-4 font-medium">
-                        <a href="{{ route('risks.template.excel') }}" class="underline underline-offset-4 hover:text-[#0F766E] dark:hover:text-teal-300">Unduh Template Excel Kosong (.xlsx)</a>
-                    </div>
-                </div>
-            </footer>
+                </footer>
+            </div>
         </div>
     </body>
 </html>

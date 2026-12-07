@@ -617,8 +617,8 @@ class RiskController extends Controller
             Risk::REVIEW_APPROVED => [
                 'approved',
                 false,
-                'Validasi Admin Disetujui: ' . $risk->code,
-                'Pengajuan risiko ' . $risk->code . ' telah divalidasi dan disahkan oleh Admin.' . ($risk->review_note ? ' Catatan Admin: ' . $risk->review_note : ''),
+                'Validasi Admin (Sudah Sesuai): ' . $risk->code,
+                'Pengajuan risiko ' . $risk->code . ' telah ditandai Sudah Sesuai oleh Admin.' . ($risk->review_note ? ' Catatan Admin: ' . $risk->review_note : ''),
             ],
             Risk::REVIEW_REJECTED => [
                 'rejected',
@@ -649,7 +649,7 @@ class RiskController extends Controller
         ]);
 
         $message = match ($risk->review_status) {
-            Risk::REVIEW_APPROVED => 'Risiko ' . $risk->code . ' disetujui (Validasi Admin).',
+            Risk::REVIEW_APPROVED => 'Risiko ' . $risk->code . ' ditandai Sudah Sesuai (Validasi Admin).',
             Risk::REVIEW_REJECTED => 'Risiko ' . $risk->code . ' ditolak dan pemberitahuan privat telah dikirim ke unit kerja.',
             default => 'Risiko ' . $risk->code . ' dikembalikan ke unit kerja untuk revisi.',
         };

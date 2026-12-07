@@ -23,7 +23,7 @@ class AppServiceProvider extends ServiceProvider
             URL::forceScheme('https');
         }
 
-        View::composer('layouts.navigation', function ($view): void {
+        View::composer(['layouts.app', 'layouts.navigation', 'layouts.sidebar'], function ($view): void {
             if (! Auth::check()) {
                 return;
             }

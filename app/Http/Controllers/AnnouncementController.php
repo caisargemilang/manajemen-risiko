@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Announcement;
 use App\Models\RiskUnit;
+use App\Models\SystemNotification;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -44,7 +45,25 @@ class AnnouncementController extends Controller
         ]);
 
         if ($data['scope'] === Announcement::SCOPE_TARGETED && ! empty($data['risk_unit_ids'])) {
-            $announcement->riskUnits()->sync(array_unique(array_map('intval', $data['risk_unit_ids'])));
+            $targetIds = array_values(array_unique(array_map('intval', $data['risk_unit_ids'])));
+            $announcement->riskUnits()->sync($targetIds);
+        } else {
+            $targetIds = RiskUnit::where('is_active', true)->pluck('id')->all();
+        }
+
+        // Kirim notifikasi informasi (bukan aksi) agar pengumuman tampil di lonceng & bisa ditandai telah dibaca
+        foreach ($targetIds as $unitId) {
+            SystemNotification::create([
+                'recipient_risk_unit_id' => $unitId,
+                'for_admin' => false,
+                'is_broadcast' => $data['scope'] === Announcement::SCOPE_GLOBAL,
+                'sender_id' => $request->user()->id,
+                'type' => $data['scope'] === Announcement::SCOPE_GLOBAL ? 'broadcast' : 'direct_notice',
+                'requires_action' => false,
+                'title' => '[' . $data['label'] . '] ' . $data['title'],
+                'message' => $data['body'],
+                'action_url' => route('posts.index'),
+            ]);
         }
 
         return redirect()->route('admin.announcements.index')
