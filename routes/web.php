@@ -15,7 +15,7 @@ Route::get('/', fn () => auth()->check()
     ? redirect()->route('dashboard')
     : redirect()->route('login'));
 
-Route::middleware(['auth', 'password.change'])->group(function () {
+Route::middleware(['auth', 'password.change', 'no.cache'])->group(function () {
     Route::get('/dashboard', [RiskController::class, 'dashboard'])->name('dashboard');
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -65,6 +65,7 @@ Route::middleware(['auth', 'password.change'])->group(function () {
             Route::get('/', [RiskUnitController::class, 'index'])->name('index');
             Route::post('/', [RiskUnitController::class, 'store'])->name('store');
             Route::patch('/{riskUnit}', [RiskUnitController::class, 'update'])->name('update');
+            Route::delete('/{riskUnit}', [RiskUnitController::class, 'destroy'])->name('destroy');
         });
 
         Route::prefix('governance')->name('governance.')->group(function () {
@@ -76,9 +77,11 @@ Route::middleware(['auth', 'password.change'])->group(function () {
 
             Route::post('/categories', [AdminGovernanceController::class, 'storeCategory'])->name('categories.store');
             Route::put('/categories/{category}', [AdminGovernanceController::class, 'updateCategory'])->name('categories.update');
+            Route::delete('/categories/{category}', [AdminGovernanceController::class, 'destroyCategory'])->name('categories.destroy');
 
             Route::post('/objectives', [AdminGovernanceController::class, 'storeObjective'])->name('objectives.store');
             Route::put('/objectives/{objective}', [AdminGovernanceController::class, 'updateObjective'])->name('objectives.update');
+            Route::delete('/objectives/{objective}', [AdminGovernanceController::class, 'destroyObjective'])->name('objectives.destroy');
         });
 
         Route::prefix('announcements')->name('announcements.')->group(function () {

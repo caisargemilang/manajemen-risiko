@@ -4,6 +4,10 @@
     $docYear = $selectedPeriod->year ?? 2026;
     $printedAt = now()->format('d/m/Y H:i');
     $reductionPct = $avgInherent > 0 ? max(0, round((($avgInherent - $avgTarget) / $avgInherent) * 100)) : 0;
+    $logoFile = public_path('images/logo_pln.png');
+    $logoSrc = is_file($logoFile)
+        ? 'data:image/png;base64,' . base64_encode((string) file_get_contents($logoFile))
+        : '/images/logo_pln.png';
 @endphp
 <!DOCTYPE html>
 <html lang="id">
@@ -188,7 +192,7 @@
         <table class="doc-header">
             <tr>
                 <td style="width:24%;border-right:1px solid #64748b;padding:7px 10px;">
-                    <img src="{{ asset('images/logo_pln.png') }}"
+                    <img src="{{ $logoSrc }}"
                          alt="Logo Resmi Institut Teknologi PLN"
                          width="1024"
                          height="494"

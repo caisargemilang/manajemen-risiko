@@ -1,6 +1,6 @@
 <span {{ $attributes->merge(['class' => 'inline-flex items-center gap-3 select-none']) }}>
     <span class="inline-flex items-center rounded-md bg-white px-2 py-1 ring-1 ring-slate-200/90 dark:ring-white/15">
-        <img src="{{ asset('images/logo_pln.png') }}"
+        <img src="/images/logo_pln.png"
              alt="Logo Institut Teknologi PLN"
              width="1024"
              height="494"

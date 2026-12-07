@@ -15,7 +15,9 @@
         </div>
     </x-slot>
 
-    <div x-data="{ tab: @js($activeTab) }" class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div x-data="{ tab: @js($activeTab), deleteModal: { open: false, kind: '', label: '', url: '' } }"
+         @keydown.escape.window="if (deleteModal.open) deleteModal.open = false"
+         class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         @if (session('ok'))
             <div class="rounded-md border border-teal-300 bg-teal-50 px-4 py-3 text-sm font-semibold text-teal-950 dark:border-teal-700 dark:bg-teal-950/50 dark:text-teal-100" role="status">
                 {{ session('ok') }}
@@ -277,28 +279,41 @@
 
             <section class="overflow-hidden rounded-lg border border-slate-300 bg-white dark:border-slate-800 dark:bg-[#0F1824]">
                 <div class="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-                    <h2 class="text-base font-bold text-slate-950 dark:text-white">Daftar Master Sasaran SS 01 s/d SS 08 &amp; SK Aktif ({{ $objectives->count() }})</h2>
+                    <h2 class="text-base font-bold text-slate-950 dark:text-white">Daftar Master Sasaran SS 01 s/d SS 08 &amp; SK ({{ $objectives->count() }} Aktif / {{ $allObjectives->count() }} Total)</h2>
                 </div>
                 <div class="divide-y divide-slate-200 dark:divide-slate-800">
-                    @foreach ($objectives as $obj)
+                    @foreach ($allObjectives as $obj)
                         <div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
                             <div class="min-w-0 flex-1">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <span class="rounded bg-[#0B2D48] px-2 py-0.5 font-mono text-xs font-bold text-white dark:bg-teal-700">{{ $obj->ss_code ?: 'SS 01' }}</span>
                                     <span class="rounded border border-slate-300 bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">{{ $obj->sk_code ?: $obj->code }}</span>
                                     <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">{{ $obj->riskUnit?->name ?? 'Seluruh Unit Kerja' }}</span>
+                                    <span class="font-mono text-xs text-slate-600 dark:text-slate-400">({{ $obj->risks_count }} risiko)</span>
+                                    <span class="inline-flex rounded border px-2 py-0.5 text-[11px] font-semibold {{ $obj->is_active ? 'border-teal-300 bg-teal-50 text-teal-950 dark:border-teal-700 dark:bg-teal-950/60 dark:text-teal-200' : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300' }}">
+                                        {{ $obj->is_active ? 'Aktif' : 'Nonaktif' }}
+                                    </span>
                                 </div>
                                 <p class="mt-1 text-sm font-bold text-slate-950 dark:text-white">{{ $obj->name }}</p>
                                 <p class="mt-0.5 text-xs text-slate-700 dark:text-slate-300"><strong>Saran Indikator (2C):</strong> {{ $obj->kpi_indicator }}</p>
                             </div>
-                            <form method="POST" action="{{ route('admin.governance.objectives.update', $obj) }}">
-                                @csrf
-                                @method('PUT')
-                                <input type="hidden" name="toggle_only" value="1">
-                                <button type="submit" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                                    {{ $obj->is_active ? 'Nonaktifkan' : 'Aktifkan' }}
-                                </button>
-                            </form>
+                            <div class="flex shrink-0 flex-wrap items-center gap-2">
+                                <form method="POST" action="{{ route('admin.governance.objectives.update', $obj) }}">
+                                    @csrf
+                                    @method('PUT')
+                                    <input type="hidden" name="toggle_only" value="1">
+                                    <button type="submit" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                        {{ $obj->is_active ? 'Nonaktifkan' : 'Aktifkan' }}
+                                    </button>
+                                </form>
+                                @if ($obj->risks_count === 0)
+                                    <button type="button"
+                                            @click="deleteModal = { open: true, kind: 'Master Sasaran', label: @js(($obj->sk_code ?: $obj->code) . ' - ' . $obj->name), url: @js(route('admin.governance.objectives.destroy', $obj)) }"
+                                            class="inline-flex min-h-[2.75rem] items-center rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+                                        Hapus
+                                    </button>
+                                @endif
+                            </div>
                         </div>
                     @endforeach
                 </div>
@@ -342,20 +357,29 @@
                                 <tr>
                                     <td class="px-5 py-3 font-mono font-bold text-slate-900 dark:text-white">{{ $cat->code }}</td>
                                     <td class="px-4 py-3" colspan="4">
-                                        <form method="POST" action="{{ route('admin.governance.categories.update', $cat) }}" class="grid items-center gap-2 sm:grid-cols-[1fr_6rem_8rem_auto]">
-                                            @csrf
-                                            @method('PUT')
-                                            <input type="hidden" name="code" value="{{ $cat->code }}">
-                                            <input name="name" value="{{ $cat->name }}" required class="min-h-[2.5rem] rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                                            <span class="font-mono text-xs text-slate-600 dark:text-slate-300">{{ $cat->risks_count }} entri</span>
-                                            <select name="is_active" class="min-h-[2.5rem] rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                                                <option value="1" @selected($cat->is_active)>Aktif</option>
-                                                <option value="0" @selected(! $cat->is_active)>Nonaktif</option>
-                                            </select>
-                                            <button type="submit" class="inline-flex min-h-[2.5rem] items-center justify-center rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                                                Simpan
-                                            </button>
-                                        </form>
+                                        <div class="flex flex-wrap items-center gap-2">
+                                            <form method="POST" action="{{ route('admin.governance.categories.update', $cat) }}" class="grid flex-1 items-center gap-2 sm:grid-cols-[1fr_6rem_8rem_auto]">
+                                                @csrf
+                                                @method('PUT')
+                                                <input type="hidden" name="code" value="{{ $cat->code }}">
+                                                <input name="name" value="{{ $cat->name }}" required class="min-h-[2.75rem] rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                                <span class="font-mono text-xs text-slate-600 dark:text-slate-300">{{ $cat->risks_count }} entri</span>
+                                                <select name="is_active" class="min-h-[2.75rem] rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                                    <option value="1" @selected($cat->is_active)>Aktif</option>
+                                                    <option value="0" @selected(! $cat->is_active)>Nonaktif</option>
+                                                </select>
+                                                <button type="submit" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                                    Simpan
+                                                </button>
+                                            </form>
+                                            @if ($cat->risks_count === 0)
+                                                <button type="button"
+                                                        @click="deleteModal = { open: true, kind: 'Kategori Risiko', label: @js($cat->code . ' - ' . $cat->name), url: @js(route('admin.governance.categories.destroy', $cat)) }"
+                                                        class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-rose-300 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+                                                    Hapus
+                                                </button>
+                                            @endif
+                                        </div>
                                     </td>
                                 </tr>
                             @endforeach
@@ -363,6 +387,37 @@
                     </table>
                 </div>
             </section>
+        </div>
+
+        {{-- Modal Konfirmasi Hapus Permanen Master Data --}}
+        <div x-show="deleteModal.open"
+             x-cloak
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="delete-gov-modal-title"
+             class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
+             @click.self="deleteModal.open = false">
+            <div class="w-full max-w-md rounded-xl border border-slate-300 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824]">
+                <h2 id="delete-gov-modal-title" class="text-base font-bold text-slate-950 dark:text-white">
+                    Konfirmasi Hapus Permanen <span x-text="deleteModal.kind"></span>
+                </h2>
+                <p class="mt-2 text-xs leading-5 text-slate-700 dark:text-slate-300">
+                    Anda yakin ingin menghapus data berikut secara permanen dari master sistem?
+                </p>
+                <p class="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" x-text="deleteModal.label"></p>
+                <div class="mt-5 flex flex-wrap justify-end gap-2">
+                    <button type="button" @click="deleteModal.open = false" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                        Batalkan
+                    </button>
+                    <form method="POST" :action="deleteModal.url">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800">
+                            Ya, Hapus Permanen
+                        </button>
+                    </form>
+                </div>
+            </div>
         </div>
     </div>
 </x-app-layout>

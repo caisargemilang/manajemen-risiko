@@ -8,7 +8,7 @@
 
         <div>
             <x-input-label for="email" value="Alamat Email Institusi" />
-            <x-text-input id="email" class="mt-1 block w-full" type="email" name="email" :value="old('email')" placeholder="contoh: kr01@itpln.test" required autofocus />
+            <x-text-input id="email" class="mt-1 block w-full" type="email" name="email" :value="old('email')" placeholder="contoh: bpsr@itpln.test" required autofocus />
             <x-input-error :messages="$errors->get('email')" class="mt-2" />
         </div>
 

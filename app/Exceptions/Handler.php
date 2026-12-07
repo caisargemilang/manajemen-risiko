@@ -3,6 +3,9 @@
 namespace App\Exceptions;
 
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\Request;
+use Illuminate\Session\TokenMismatchException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -44,5 +47,41 @@ class Handler extends ExceptionHandler
         $this->reportable(function (Throwable $e) {
             //
         });
+
+        $this->renderable(function (TokenMismatchException $e, Request $request) {
+            return $this->handleExpiredSession($request);
+        });
+
+        $this->renderable(function (HttpException $e, Request $request) {
+            if ($e->getStatusCode() === 419) {
+                return $this->handleExpiredSession($request);
+            }
+
+            return null;
+        });
+    }
+
+    private function handleExpiredSession(Request $request)
+    {
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => 'Sesi halaman telah berakhir. Silakan muat ulang halaman dan coba lagi.',
+            ], 419);
+        }
+
+        if ($request->hasSession()) {
+            $request->session()->regenerateToken();
+        }
+
+        $message = 'Sesi halaman telah berakhir. Formulir telah disegarkan, silakan ulangi atau masuk kembali.';
+
+        if (! auth()->check() || $request->is('login', 'logout', 'forgot-password', 'reset-password')) {
+            return redirect()->route('login')
+                ->with('status', $message);
+        }
+
+        return redirect()->back()
+            ->withInput($request->except($this->dontFlash))
+            ->withErrors(['session' => $message]);
     }
 }

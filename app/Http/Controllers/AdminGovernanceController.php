@@ -223,6 +223,20 @@ class AdminGovernanceController extends Controller
             ->with('ok', 'Kategori risiko ' . $category->code . ' berhasil diperbarui.');
     }
 
+    public function destroyCategory(RiskCategory $category): RedirectResponse
+    {
+        if ($category->risks()->exists()) {
+            return redirect()->route('admin.governance.index', ['tab' => 'categories'])
+                ->withErrors(['category' => 'Kategori ' . $category->code . ' masih digunakan pada entri risiko. Nonaktifkan kategori alih-alih menghapus permanen.']);
+        }
+
+        $code = $category->code;
+        $category->delete();
+
+        return redirect()->route('admin.governance.index', ['tab' => 'categories'])
+            ->with('ok', 'Kategori risiko ' . $code . ' berhasil dihapus permanen.');
+    }
+
     public function storeObjective(Request $request): RedirectResponse
     {
         $data = $request->validate([
@@ -297,6 +311,20 @@ class AdminGovernanceController extends Controller
 
         return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
             ->with('ok', 'Master Sasaran ' . $skCode . ' berhasil diperbarui.');
+    }
+
+    public function destroyObjective(RiskObjective $objective): RedirectResponse
+    {
+        if ($objective->risks()->exists()) {
+            return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
+                ->withErrors(['objective' => 'Sasaran ' . ($objective->sk_code ?: $objective->code) . ' masih digunakan pada entri risiko. Nonaktifkan sasaran alih-alih menghapus permanen.']);
+        }
+
+        $code = $objective->sk_code ?: $objective->code;
+        $objective->delete();
+
+        return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
+            ->with('ok', 'Master Sasaran ' . $code . ' berhasil dihapus permanen.');
     }
 
     private function parsePrograms(Request $request): array

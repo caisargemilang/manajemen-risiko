@@ -12,10 +12,28 @@ use Illuminate\View\View;
 
 class AccountController extends Controller
 {
-    public function index(): View
+    public function index(Request $request): View
     {
+        $search = trim((string) $request->query('q', ''));
+
+        $units = User::with('riskUnit')
+            ->where('role', User::ROLE_UNIT)
+            ->when($search !== '', function ($q) use ($search): void {
+                $like = '%' . $search . '%';
+                $q->where(function ($sub) use ($like): void {
+                    $sub->where('name', 'like', $like)
+                        ->orWhere('email', 'like', $like)
+                        ->orWhereHas('riskUnit', fn ($u) => $u->where('name', 'like', $like)->orWhere('code', 'like', $like));
+                });
+            })
+            ->orderBy('name')
+            ->paginate(15)
+            ->withQueryString();
+
         return view('admin.accounts.index', [
-            'units' => User::with('riskUnit')->where('role', User::ROLE_UNIT)->orderBy('name')->get(),
+            'units' => $units,
+            'search' => $search,
+            'totalUnitAccounts' => User::where('role', User::ROLE_UNIT)->count(),
             'riskUnits' => RiskUnit::where('is_active', true)->orderBy('name')->get(),
         ]);
     }

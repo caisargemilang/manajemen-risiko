@@ -8,6 +8,8 @@ use App\Providers\RouteServiceProvider;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cookie;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class AuthenticatedSessionController extends Controller
@@ -33,16 +35,49 @@ class AuthenticatedSessionController extends Controller
     }
 
     /**
-     * Destroy an authenticated session.
+     * Handle direct GET /logout visits gracefully without returning 405.
+     */
+    public function showLogoutConfirmation(Request $request): View|RedirectResponse
+    {
+        if (! Auth::check()) {
+            return redirect()->route('login')
+                ->with('status', 'Sesi Anda telah berakhir. Silakan masuk kembali.');
+        }
+
+        return view('auth.logout-confirm');
+    }
+
+    /**
+     * Destroy an authenticated session thoroughly, including remember-me tokens.
      */
     public function destroy(Request $request): RedirectResponse
     {
-        Auth::guard('web')->logout();
+        $guard = Auth::guard('web');
+        $user = $guard->user();
+        $recallerName = $guard->getRecallerName();
+
+        if ($user) {
+            $user->setRememberToken(Str::random(60));
+            $user->save();
+        }
+
+        $guard->logout();
 
         $request->session()->invalidate();
-
         $request->session()->regenerateToken();
 
-        return redirect('/');
+        Cookie::queue(Cookie::forget(
+            $recallerName,
+            config('session.path', '/'),
+            config('session.domain')
+        ));
+
+        return redirect('/')
+            ->with('status', 'Anda berhasil keluar dari sistem.')
+            ->withHeaders([
+                'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
+                'Pragma' => 'no-cache',
+                'Expires' => 'Sat, 01 Jan 2000 00:00:00 GMT',
+            ]);
     }
 }

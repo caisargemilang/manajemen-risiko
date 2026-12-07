@@ -29,9 +29,19 @@ class AuditTrailController extends Controller
             ->paginate(25)
             ->withQueryString();
 
+        $riskUnits = RiskUnit::query()
+            ->where(function ($q) use ($selectedUnitId): void {
+                $q->where('is_active', true);
+                if ($selectedUnitId) {
+                    $q->orWhere('id', (int) $selectedUnitId);
+                }
+            })
+            ->orderBy('name')
+            ->get();
+
         return view('admin.audit-trail.index', [
             'histories' => $histories,
-            'riskUnits' => RiskUnit::orderBy('name')->get(),
+            'riskUnits' => $riskUnits,
             'selectedUnitId' => $selectedUnitId,
             'selectedAction' => $selectedAction,
             'searchQuery' => $searchQuery,

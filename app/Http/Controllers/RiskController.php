@@ -190,6 +190,18 @@ class RiskController extends Controller
                 ->get()
             : collect();
 
+        $hasRegisterFilters = $request->filled('q')
+            || $request->filled('category')
+            || $request->filled('owner_unit_id')
+            || $request->filled('unit_id')
+            || $request->filled('review_status')
+            || $request->filled('appetite')
+            || ($request->filled('cell_l') && $request->filled('cell_i'));
+
+        $defaultViewTab = $hasRegisterFilters
+            ? 'register'
+            : ($selectedPeriod->active_phase === RiskPeriod::PHASE_MONITORING ? 'monitoring' : 'register');
+
         return view('risks.index', [
             'risks' => $risks,
             'savedRisks' => $savedRisks,
@@ -210,7 +222,7 @@ class RiskController extends Controller
             'selectedReviewStatus' => $request->query('review_status'),
             'selectedAppetite' => $request->query('appetite'),
             'selectedMonitoring' => $request->query('monitoring'),
-            'activeViewTab' => $request->query('view_tab', $selectedPeriod->active_phase === RiskPeriod::PHASE_MONITORING ? 'monitoring' : 'register'),
+            'activeViewTab' => $request->query('view_tab', $defaultViewTab),
             'searchQuery' => $request->query('q'),
             'selectedCellL' => $request->query('cell_l'),
             'selectedCellI' => $request->query('cell_i'),
@@ -1069,7 +1081,7 @@ class RiskController extends Controller
         $year = $risk->riskPeriod?->year;
         $risk->delete();
 
-        return redirect()->route('risks.index', ['period_year' => $year])->with('ok', 'Risiko dihapus dari Buku Unit.');
+        return redirect()->route('risks.index', ['period_year' => $year, 'view_tab' => 'register'])->with('ok', 'Risiko dihapus dari Buku Unit.');
     }
 
     public function exportExcel(Request $request, RiskRegisterSpreadsheet $spreadsheet): Response

@@ -85,6 +85,20 @@ class RiskUnitController extends Controller
             : 'Unit pemilik risiko dinonaktifkan.');
     }
 
+    public function destroy(RiskUnit $riskUnit): RedirectResponse
+    {
+        if ($riskUnit->risks()->exists() || $riskUnit->users()->exists()) {
+            return redirect()->route('admin.risk-units.index')
+                ->withErrors(['risk_unit' => 'Unit kerja ' . $riskUnit->name . ' masih memiliki risiko atau akun tertaut. Nonaktifkan unit alih-alih menghapus permanen.']);
+        }
+
+        $name = $riskUnit->name;
+        $riskUnit->delete();
+
+        return redirect()->route('admin.risk-units.index')
+            ->with('ok', 'Unit kerja ' . $name . ' berhasil dihapus permanen.');
+    }
+
     private function parsePositions(string $raw, string $unitName, ?string $headTitle = null): array
     {
         $lines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n|,/', $raw) ?: [])));

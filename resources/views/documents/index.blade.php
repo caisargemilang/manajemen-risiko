@@ -67,6 +67,7 @@
                     <div class="md:col-span-4">
                         <label for="doc_evidence_file" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">Berkas Bukti (Choose File) <span class="text-rose-700">*</span></label>
                         <input id="doc_evidence_file" type="file" name="evidence_file" required accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" class="mt-1 block min-h-[2.75rem] w-full rounded-md border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                        <p class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Format: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG · Maks. 5 MB.</p>
                     </div>
                     <div class="flex items-end md:col-span-3">
                         <button type="submit" class="inline-flex min-h-[2.75rem] w-full items-center justify-center rounded-md bg-[#0F766E] px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800">

@@ -1,0 +1,308 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Announcement;
+use App\Models\Risk;
+use App\Models\RiskCategory;
+use App\Models\RiskObjective;
+use App\Models\RiskPeriod;
+use App\Models\RiskUnit;
+use App\Models\User;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+class QaBatchOneFixesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createAdmin(): User
+    {
+        return User::factory()->create([
+            'name' => 'Administrator Sistem Risiko',
+            'email' => 'admin-qa@itpln.test',
+            'role' => User::ROLE_ADMIN,
+            'risk_unit_id' => null,
+            'must_change_password' => false,
+        ]);
+    }
+
+    private function createUnitUser(string $code = 'BPSR'): array
+    {
+        $unit = RiskUnit::where('code', $code)->first() ?? RiskUnit::create([
+            'code' => $code,
+            'name' => 'Unit Uji ' . $code,
+            'parent_group' => 'Rektorat',
+            'org_tier_color' => RiskUnit::TIER_COKELAT_MUDA,
+            'head_title' => 'Kepala Bagian ' . $code,
+            'positions' => ['Kepala Bagian ' . $code],
+            'is_active' => true,
+        ]);
+
+        $user = User::factory()->create([
+            'name' => 'Kepala Bagian ' . $code,
+            'email' => strtolower($code) . '-qa@itpln.test',
+            'role' => User::ROLE_UNIT,
+            'risk_unit_id' => $unit->id,
+            'must_change_password' => false,
+        ]);
+
+        return [$user, $unit];
+    }
+
+    public function test_c1_all_35_seeded_accounts_can_authenticate_cleanly(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $users = User::orderBy('id')->get();
+        $this->assertCount(35, $users);
+
+        foreach ($users as $account) {
+            $account->forceFill([
+                'password' => Hash::make('pasword'),
+                'must_change_password' => false,
+            ])->save();
+
+            $response = $this->post('/login', [
+                'email' => $account->email,
+                'password' => 'pasword',
+            ]);
+
+            $this->assertAuthenticatedAs($account);
+            $response->assertRedirect('/dashboard');
+
+            $this->post('/logout');
+            $this->assertGuest();
+        }
+    }
+
+    public function test_m1_risk_and_announcement_delete_use_accessible_modals_and_delete_records(): void
+    {
+        $admin = $this->createAdmin();
+        [$unitUser, $unit] = $this->createUnitUser('BPSR');
+        $period = RiskPeriod::current();
+        $category = RiskCategory::first();
+
+        $risk = Risk::create([
+            'user_id' => $unitUser->id,
+            'risk_period_id' => $period->id,
+            'risk_unit_id' => $unit->id,
+            'risk_category_id' => $category->id,
+            'category' => $category->sort_order,
+            'code' => 'ITPLN-2026-KR-01-BPSR-99',
+            'ss_code' => 'SS 01',
+            'sk_code' => 'SS01-SK01',
+            'objective_code' => 'SS01-SK01',
+            'objective' => 'Sasaran Uji',
+            'kpi_indicator' => 'Indikator Uji',
+            'work_program' => 'Program Uji',
+            'event' => 'Peristiwa Risiko Hapus Modal',
+            'cause' => 'Penyebab Uji',
+            'source' => 'Internal',
+            'impact_desc' => 'Dampak Uji',
+            'owner' => 'Kepala Bagian BPSR',
+            'related_unit' => 'Internal Unit Sendiri',
+            'control' => 'SOP Uji',
+            'li' => 3,
+            'ii' => 3,
+            'lr' => 2,
+            'ir' => 2,
+            'lt' => 1,
+            'it' => 2,
+            'option' => 'Mitigating',
+            'action' => 'Tindakan Uji',
+            'pic' => 'Kepala Bagian BPSR',
+            'review_status' => Risk::REVIEW_PENDING,
+        ]);
+
+        $riskPage = $this->actingAs($unitUser)->get('/risks?view_tab=register');
+        $riskPage->assertOk()
+            ->assertSee('Konfirmasi Hapus Entri Risiko')
+            ->assertDontSee('onsubmit="return confirm(', false);
+
+        $this->actingAs($unitUser)
+            ->delete(route('risks.destroy', $risk))
+            ->assertRedirect(route('risks.index', ['period_year' => $period->year, 'view_tab' => 'register']));
+        $this->assertDatabaseMissing('risks', ['id' => $risk->id]);
+
+        $announcement = Announcement::create([
+            'created_by' => $admin->id,
+            'title' => 'Pengumuman Hapus Modal',
+            'label' => 'Siklus Tahunan',
+            'body' => 'Isi pengumuman untuk uji hapus.',
+            'scope' => 'global',
+            'is_active' => true,
+        ]);
+
+        $annPage = $this->actingAs($admin)->get(route('admin.announcements.index'));
+        $annPage->assertOk()
+            ->assertSee('Konfirmasi Hapus Pengumuman')
+            ->assertDontSee('onsubmit="return confirm(', false);
+
+        $this->actingAs($admin)
+            ->delete(route('admin.announcements.destroy', $announcement))
+            ->assertRedirect(route('admin.announcements.index'));
+        $this->assertDatabaseMissing('announcements', ['id' => $announcement->id]);
+    }
+
+    public function test_m2_and_m3_logout_rotates_remember_token_handles_get_logout_and_sets_no_cache(): void
+    {
+        [$unitUser] = $this->createUnitUser('BPSR');
+        $unitUser->setRememberToken('old-remember-token-value');
+        $unitUser->save();
+
+        // Authenticated pages carry no-store cache headers (m3)
+        $dash = $this->actingAs($unitUser)->get('/dashboard');
+        $dash->assertOk();
+        $cacheControl = (string) $dash->headers->get('Cache-Control');
+        $this->assertStringContainsString('no-store', $cacheControl);
+        $this->assertStringContainsString('no-cache', $cacheControl);
+
+        // GET /logout while authenticated shows confirmation screen (never 405)
+        $this->actingAs($unitUser)
+            ->get('/logout')
+            ->assertOk()
+            ->assertSee('Konfirmasi Keluar Sistem');
+
+        // POST /logout destroys session and rotates remember_token (M2)
+        $logoutResponse = $this->actingAs($unitUser)->post('/logout');
+        $logoutResponse->assertRedirect('/');
+        $this->assertGuest();
+        $this->assertNotSame('old-remember-token-value', $unitUser->fresh()->getRememberToken());
+
+        // GET /logout while guest redirects cleanly to /login (never 405)
+        $this->get('/logout')->assertRedirect(route('login'));
+    }
+
+    public function test_m1_error_views_render_branded_indonesian_recovery_links(): void
+    {
+        $this->get('/halaman-tidak-ditemukan-qa')
+            ->assertNotFound()
+            ->assertSee('Halaman atau data yang Anda cari tidak ditemukan')
+            ->assertSee('Masuk ke Sistem')
+            ->assertSee('/images/logo_pln.png', false);
+
+        $html419 = view('errors.419')->render();
+        $this->assertStringContainsString('Sesi keamanan formulir Anda telah berakhir', $html419);
+        $this->assertStringContainsString('Masuk ke Sistem', $html419);
+    }
+
+    public function test_m2_forgot_password_does_not_leak_account_existence(): void
+    {
+        $response = $this->post('/forgot-password', [
+            'email' => 'tidak-terdaftar-sama-sekali@itpln.test',
+        ]);
+
+        $response->assertSessionHasNoErrors()
+            ->assertSessionHas('status', 'Jika alamat email terdaftar di sistem, tautan pengaturan ulang kata sandi telah dikirim.');
+    }
+
+    public function test_m4_risk_search_stays_on_register_tab_even_during_monitoring_phase(): void
+    {
+        $admin = $this->createAdmin();
+        $period = RiskPeriod::current();
+        $period->update(['active_phase' => RiskPeriod::PHASE_MONITORING]);
+
+        $response = $this->actingAs($admin)->get('/risks?period_year=' . $period->year . '&q=uji');
+        $response->assertOk();
+        $this->assertSame('register', $response->viewData('activeViewTab'));
+    }
+
+    public function test_m5_inactive_units_excluded_from_audit_trail_and_unused_master_data_deletable(): void
+    {
+        $admin = $this->createAdmin();
+
+        $inactiveUnit = RiskUnit::create([
+            'code' => 'QATEST',
+            'name' => 'QA TEST Unit Nonaktif',
+            'parent_group' => 'Rektorat',
+            'org_tier_color' => RiskUnit::TIER_COKELAT_MUDA,
+            'head_title' => 'Kepala Bagian QATEST',
+            'positions' => ['Kepala Bagian QATEST'],
+            'is_active' => false,
+        ]);
+
+        $audit = $this->actingAs($admin)->get(route('admin.audit-trail.index'));
+        $audit->assertOk()->assertDontSee('QA TEST Unit Nonaktif');
+
+        $this->actingAs($admin)
+            ->delete(route('admin.risk-units.destroy', $inactiveUnit))
+            ->assertRedirect(route('admin.risk-units.index'));
+        $this->assertDatabaseMissing('risk_units', ['id' => $inactiveUnit->id]);
+
+        $cat = RiskCategory::create([
+            'code' => 'KR-QA99',
+            'name' => 'Kategori Sementara QA',
+            'sort_order' => 99,
+            'is_active' => false,
+        ]);
+        $this->actingAs($admin)
+            ->delete(route('admin.governance.categories.destroy', $cat))
+            ->assertRedirect(route('admin.governance.index', ['tab' => 'categories']));
+        $this->assertDatabaseMissing('risk_categories', ['id' => $cat->id]);
+
+        $obj = RiskObjective::create([
+            'ss_code' => 'SS 01',
+            'ss_name' => 'Sasaran Strategis 01',
+            'sk_code' => 'SK99',
+            'code' => 'SK99',
+            'name' => 'Sasaran Sementara QA',
+            'kpi_indicator' => 'Indikator Sementara QA',
+            'work_programs' => [],
+            'is_active' => false,
+        ]);
+        $this->actingAs($admin)
+            ->delete(route('admin.governance.objectives.destroy', $obj))
+            ->assertRedirect(route('admin.governance.index', ['tab' => 'objectives']));
+        $this->assertDatabaseMissing('risk_objectives', ['id' => $obj->id]);
+    }
+
+    public function test_m6_m7_m8_m9_upload_hints_indonesian_validation_pdf_base64_and_accounts_pagination(): void
+    {
+        $admin = $this->createAdmin();
+        [$unitUser] = $this->createUnitUser('BPSR');
+
+        // m7: Indonesian login error and duplicate period year error
+        $this->post('/login', [
+            'email' => $unitUser->email,
+            'password' => 'salah-total',
+        ])->assertSessionHasErrors([
+            'email' => 'Email atau kata sandi tidak sesuai dengan catatan sistem.',
+        ]);
+
+        $period = RiskPeriod::current();
+        $this->actingAs($admin)
+            ->post(route('admin.governance.periods.store'), [
+                'year' => $period->year,
+                'name' => 'Duplikat',
+                'status' => 'open',
+                'active_phase' => 'planning',
+                'active_quarter' => 1,
+            ])
+            ->assertSessionHasErrors([
+                'year' => 'Tahun periode sudah terdaftar di sistem.',
+            ]);
+
+        // m6: Upload format & max size hints visible on risks & documents
+        $this->actingAs($unitUser)
+            ->get('/risks')
+            ->assertOk()
+            ->assertSee('Ukuran maksimal 5 MB');
+
+        // m8: PDF embeds inline base64 logo
+        $this->actingAs($admin)
+            ->get('/risks-pdf')
+            ->assertOk()
+            ->assertSee('data:image/png;base64,', false);
+
+        // m9: Unit accounts page supports search and pagination
+        $this->seed(DatabaseSeeder::class);
+        $accountsPage = $this->actingAs($admin)->get(route('admin.accounts.index'));
+        $accountsPage->assertOk()->assertSee('halaman 1 dari');
+
+        $filteredPage = $this->actingAs($admin)->get(route('admin.accounts.index', ['q' => 'bpsr@itpln.test']));
+        $filteredPage->assertOk()->assertSee('bpsr@itpln.test');
+    }
+}

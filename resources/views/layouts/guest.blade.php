@@ -35,7 +35,7 @@
         <div data-login-stage class="relative isolate flex min-h-[100dvh] flex-col justify-between overflow-hidden">
             {{-- Foto gedung kampus ITPLN full-bleed + lapisan gradien gelap terukur untuk kontras teks putih >= 7.5:1 --}}
             <img data-login-parallax
-                 src="{{ asset('images/itpln-campus.jpg') }}"
+                 src="/images/itpln-campus.jpg"
                  alt="Gedung Kampus Institut Teknologi PLN"
                  width="1448"
                  height="1086"
@@ -50,7 +50,7 @@
                 <div class="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-5 pt-5 sm:px-8 lg:px-12">
                     <a href="{{ route('login') }}" class="inline-flex min-h-[2.75rem] items-center gap-3.5 rounded-lg">
                         <span class="inline-flex items-center rounded-xl bg-white px-3.5 py-2 shadow-sm">
-                            <img src="{{ asset('images/logo_pln.png') }}"
+                            <img src="/images/logo_pln.png"
                                  alt="Logo Resmi Institut Teknologi PLN"
                                  width="1024"
                                  height="494"
@@ -82,33 +82,33 @@
                 </div>
             </header>
 
-            {{-- Konten utama satu layar: Identitas kiri + Kartu autentikasi kanan --}}
-            <main id="main-content" class="relative z-10 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-8 px-5 py-6 sm:px-8 lg:grid-cols-[minmax(0,1fr)_27.5rem] lg:gap-14 lg:px-12">
-                <section class="max-w-2xl text-white" aria-labelledby="site-title">
+            {{-- Konten utama satu layar: Kartu autentikasi diprioritaskan di viewport kecil agar langsung terlihat --}}
+            <main id="main-content" class="relative z-10 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-6 px-4 py-4 sm:gap-8 sm:px-8 sm:py-6 lg:grid-cols-[minmax(0,1fr)_27.5rem] lg:gap-14 lg:px-12">
+                <section class="order-last max-w-2xl text-white lg:order-first" aria-labelledby="site-title">
                     <p data-login-reveal class="font-mono text-xs font-semibold uppercase tracking-wider text-teal-300">
                         ISO 31000 · SK-6/DKU.MBU/10/2023 · Organisasi ITPLN 2026
                     </p>
-                    <h1 id="site-title" data-login-reveal class="mt-3 font-bold tracking-tight text-white"
-                        style="font-size: clamp(1.9rem, 3.55vw, 2.85rem); line-height: 1.14;">
+                    <h1 id="site-title" data-login-reveal class="mt-2 font-bold tracking-tight text-white sm:mt-3"
+                        style="font-size: clamp(1.6rem, 3.2vw, 2.75rem); line-height: 1.14;">
                         Kendali Eksposur &amp; Buku Unit Risiko Institusi
                     </h1>
-                    <p data-login-reveal class="mt-4 max-w-xl text-base leading-7 text-slate-100">
+                    <p data-login-reveal class="mt-3 max-w-xl text-sm leading-6 text-slate-100 sm:mt-4 sm:text-base sm:leading-7">
                         Sistem pencatatan <strong>Risk Register 1</strong> (SS/SK, RKA, RACI), <strong>Risk Register 2</strong> (Inherent, Existing Control, Residual, Treatment, After Mitigation), serta <strong>Monitoring &amp; Evidence</strong> dengan isolasi penuh antar-unit kerja.
                     </p>
 
-                    <dl data-login-reveal class="mt-7 grid grid-cols-1 overflow-hidden rounded-xl border border-white/20 sm:grid-cols-3"
+                    <dl data-login-reveal class="mt-5 grid grid-cols-1 overflow-hidden rounded-xl border border-white/20 sm:mt-7 sm:grid-cols-3"
                         style="background-color: rgba(3, 10, 18, 0.74);">
-                        <div class="border-b border-white/15 px-4 py-3.5 sm:border-b-0 sm:border-r">
+                        <div class="border-b border-white/15 px-4 py-3 sm:border-b-0 sm:border-r sm:py-3.5">
                             <dt class="text-xs font-medium text-slate-200">Struktur 2026</dt>
-                            <dd class="mt-1 font-mono text-lg font-bold text-white">34 Unit Kerja</dd>
+                            <dd class="mt-0.5 font-mono text-base font-bold text-white sm:mt-1 sm:text-lg">34 Unit Kerja</dd>
                         </div>
-                        <div class="border-b border-white/15 px-4 py-3.5 sm:border-b-0 sm:border-r">
+                        <div class="border-b border-white/15 px-4 py-3 sm:border-b-0 sm:border-r sm:py-3.5">
                             <dt class="text-xs font-medium text-slate-200">Sasaran Renstra</dt>
-                            <dd class="mt-1 font-mono text-lg font-bold text-white">SS 01 s/d SS 08</dd>
+                            <dd class="mt-0.5 font-mono text-base font-bold text-white sm:mt-1 sm:text-lg">SS 01 s/d SS 08</dd>
                         </div>
-                        <div class="px-4 py-3.5">
+                        <div class="px-4 py-3 sm:py-3.5">
                             <dt class="text-xs font-medium text-slate-200">Standar Evaluasi</dt>
-                            <dd class="mt-1 font-mono text-lg font-bold text-white">Matriks 5 x 5</dd>
+                            <dd class="mt-0.5 font-mono text-base font-bold text-white sm:mt-1 sm:text-lg">Matriks 5 x 5</dd>
                         </div>
                     </dl>
                 </section>
@@ -116,7 +116,7 @@
                 <section id="login-card"
                          data-login-card
                          aria-labelledby="login-heading"
-                         class="w-full max-w-md justify-self-center rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824] sm:p-8 lg:justify-self-end">
+                         class="order-first w-full max-w-md justify-self-center rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824] sm:p-8 lg:order-last lg:justify-self-end">
                     <h2 id="login-heading" data-login-form-item class="text-xl font-bold text-slate-950 dark:text-white">{{ $cardTitle }}</h2>
                     <p data-login-form-item class="mt-1.5 text-sm leading-6 text-slate-600 dark:text-slate-300">{{ $cardSubtitle }}</p>
                     <div data-login-form-item class="mt-6">

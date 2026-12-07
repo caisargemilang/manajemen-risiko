@@ -112,10 +112,12 @@
 
     <div x-data="{
             mainTab: @js($activeViewTab),
-            formOpen: @js((bool) $editingRisk || $errors->any())
+            formOpen: @js((bool) $editingRisk || $errors->any()),
+            deleteModal: { open: false, code: '', event: '', url: '' }
          }"
          x-init="if (window.location.hash === '#form-risiko') { mainTab = 'register'; formOpen = true; }"
          @hashchange.window="if (window.location.hash === '#form-risiko') { mainTab = 'register'; formOpen = true; }"
+         @keydown.escape.window="if (deleteModal.open) deleteModal.open = false"
          class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
 
         @if (session('ok'))
@@ -883,9 +885,10 @@
 
                                         <div class="md:col-span-2">
                                             <label for="f_evidence_file" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
-                                                19. Unggah Dokumen Pendukung / Evidence (Opsional pada Tahap Perencanaan, Maks. 5 MB)
+                                                19. Unggah Dokumen Pendukung / Evidence (Opsional pada Tahap Perencanaan)
                                             </label>
                                             <input id="f_evidence_file" type="file" name="evidence_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" class="mt-1 block min-h-[2.75rem] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                            <p class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Format yang diterima: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG · Ukuran maksimal 5 MB.</p>
                                             @if ($editingRisk?->evidence_path)
                                                 <div class="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
                                                     <span class="text-slate-600 dark:text-slate-300">Berkas saat ini: <strong>{{ $editingRisk->evidence_original_name ?: basename($editingRisk->evidence_path) }}</strong></span>
@@ -1120,6 +1123,7 @@
                 {{-- PANEL FILTER --}}
                 <form method="GET" action="{{ route('risks.index') }}" class="mt-4 grid gap-3 border-b border-slate-200 pb-4 dark:border-slate-800 sm:grid-cols-2 lg:grid-cols-6">
                     <input type="hidden" name="period_year" value="{{ $selectedPeriod->year }}">
+                    <input type="hidden" name="view_tab" value="register">
                     <div class="sm:col-span-2">
                         <label for="flt_q" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Cari Kode / Peristiwa / SS / SK</label>
                         <input id="flt_q" type="search" name="q" value="{{ $searchQuery }}" placeholder="Ketik kode ITPLN atau kata kunci..." class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
@@ -1163,7 +1167,7 @@
                             Terapkan
                         </button>
                         @if ($hasActiveFilters)
-                            <a href="{{ route('risks.index', ['period_year' => $selectedPeriod->year]) }}" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:text-slate-200">
+                            <a href="{{ route('risks.index', ['period_year' => $selectedPeriod->year, 'view_tab' => 'register']) }}" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:text-slate-200">
                                 Reset
                             </a>
                         @endif
@@ -1420,16 +1424,14 @@
                                         <td class="whitespace-nowrap px-3 py-3">
                                             <div class="flex flex-wrap items-center gap-1.5">
                                                 @if ($selectedPeriod->isOpen() && ! $r->isLockedByApproval())
-                                                    <a href="{{ route('risks.edit', $r) }}" class="inline-flex min-h-[2.5rem] items-center rounded border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                                                    <a href="{{ route('risks.edit', $r) }}" class="inline-flex min-h-[2.75rem] items-center rounded border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
                                                         Ubah
                                                     </a>
-                                                    <form method="POST" action="{{ route('risks.destroy', $r) }}" onsubmit="return confirm('Hapus entri risiko {{ $r->code }}?')">
-                                                        @csrf
-                                                        @method('DELETE')
-                                                        <button type="submit" class="inline-flex min-h-[2.5rem] items-center rounded border border-rose-300 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
-                                                            Hapus
-                                                        </button>
-                                                    </form>
+                                                    <button type="button"
+                                                            @click="deleteModal = { open: true, code: @js($r->code), event: @js(\Illuminate\Support\Str::limit($r->event, 140)), url: @js(route('risks.destroy', $r)) }"
+                                                            class="inline-flex min-h-[2.75rem] items-center rounded border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+                                                        Hapus
+                                                    </button>
                                                 @else
                                                     <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Terkunci</span>
                                                 @endif
@@ -1578,6 +1580,7 @@
                                                     @endif
                                                     @if ($editableMon)
                                                         <input type="file" name="actions[{{ $aIdx }}][evidence_file]" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" aria-label="Unggah bukti tindakan {{ $aIdx + 1 }}" class="block w-full text-[10px] text-slate-700 dark:text-slate-300">
+                                                        <p class="mt-1 text-[10px] text-slate-600 dark:text-slate-400">PDF/DOC/XLS/JPG/PNG · Maks. 5 MB</p>
                                                     @endif
                                                 </td>
                                             </tr>
@@ -1617,6 +1620,7 @@
                                     @endif
                                     @if ($editableMon)
                                         <input type="file" name="evidence_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" class="mt-1 block w-full text-[11px] text-slate-700 dark:text-slate-300">
+                                        <p class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Format: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG · Ukuran maksimal 5 MB.</p>
                                     @endif
                                 </div>
                                 @if ($editableMon)
@@ -1633,6 +1637,44 @@
                     <p class="py-10 text-center text-sm text-slate-600 dark:text-slate-300">Belum terdapat entri risiko untuk dimonitor pada periode {{ $selectedPeriod->year }}.</p>
                 @endforelse
             </section>
+        </div>
+
+        {{-- Modal Konfirmasi Hapus Risiko (Aksesibel, Pengganti confirm() Native) --}}
+        <div x-show="deleteModal.open"
+             x-cloak
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="delete-risk-modal-title"
+             class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px] print:hidden"
+             @click.self="deleteModal.open = false">
+            <div class="w-full max-w-md rounded-xl border border-slate-300 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824]">
+                <h2 id="delete-risk-modal-title" class="text-base font-bold text-slate-950 dark:text-white">
+                    Konfirmasi Hapus Entri Risiko
+                </h2>
+                <p class="mt-2 text-xs leading-5 text-slate-700 dark:text-slate-300">
+                    Anda yakin ingin menghapus entri risiko <strong class="font-mono text-slate-950 dark:text-white" x-text="deleteModal.code"></strong> secara permanen dari Buku Unit?
+                </p>
+                <p x-show="deleteModal.event" class="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200" x-text="deleteModal.event"></p>
+                <p class="mt-2 text-[11px] text-rose-800 dark:text-rose-300">
+                    Tindakan ini menghapus data risiko beserta butir mitigasi dan riwayat monitoringnya.
+                </p>
+
+                <div class="mt-5 flex flex-wrap justify-end gap-2">
+                    <button type="button"
+                            @click="deleteModal.open = false"
+                            class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                        Batalkan
+                    </button>
+                    <form method="POST" :action="deleteModal.url">
+                        @csrf
+                        @method('DELETE')
+                        <button type="submit"
+                                class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800">
+                            Ya, Hapus Risiko
+                        </button>
+                    </form>
+                </div>
+            </div>
         </div>
     </div>
 </x-app-layout>

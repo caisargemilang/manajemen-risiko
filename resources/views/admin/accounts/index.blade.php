@@ -6,7 +6,7 @@
                 <h1 class="mt-1 text-2xl font-bold text-slate-950 dark:text-white">Kelola Akun Login Kepala Bagian / Pimpinan Unit Kerja</h1>
                 <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-300">Akun login dikhususkan bagi Kepala Bagian / Pimpinan Unit Kerja (Biru, Hijau, Cokelat Muda) sesuai Bagan Struktur Organisasi ITPLN Tahun 2026. Setiap unit mengelola datanya secara mandiri.</p>
             </div>
-            <p class="text-xs font-medium text-slate-600 dark:text-slate-300">Total {{ $units->count() }} akun unit terdaftar</p>
+            <p class="text-xs font-medium text-slate-600 dark:text-slate-300">Total {{ $totalUnitAccounts ?? $units->total() }} akun unit terdaftar</p>
         </div>
     </x-slot>
 
@@ -63,8 +63,23 @@
         </section>
 
         <section class="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27]" aria-labelledby="daftar-akun-heading">
-            <div class="border-b border-slate-200 px-5 py-4 dark:border-slate-800 sm:px-6">
-                <h2 id="daftar-akun-heading" class="text-base font-bold text-slate-950 dark:text-white">Daftar Akun Unit Kerja Terdaftar (Organisasi 2026)</h2>
+            <div class="flex flex-col gap-3 border-b border-slate-200 px-5 py-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+                <div>
+                    <h2 id="daftar-akun-heading" class="text-base font-bold text-slate-950 dark:text-white">Daftar Akun Unit Kerja Terdaftar (Organisasi 2026)</h2>
+                    <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-400">Menampilkan {{ $units->count() }} dari {{ $units->total() }} akun (halaman {{ $units->currentPage() }} dari {{ $units->lastPage() }}).</p>
+                </div>
+                <form method="GET" action="{{ route('admin.accounts.index') }}" class="flex flex-wrap items-center gap-2">
+                    <label for="acc_search" class="sr-only">Cari nama unit, kode, atau email</label>
+                    <input id="acc_search" type="search" name="q" value="{{ $search ?? '' }}" placeholder="Cari nama, kode, atau email..." class="min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 sm:w-64">
+                    <button type="submit" class="inline-flex min-h-[2.75rem] items-center rounded-md bg-[#0B2D48] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#082136] dark:bg-teal-700">
+                        Cari
+                    </button>
+                    @if (! empty($search))
+                        <a href="{{ route('admin.accounts.index') }}" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-800 dark:border-slate-700 dark:text-slate-200">
+                            Reset
+                        </a>
+                    @endif
+                </form>
             </div>
             <div class="overflow-x-auto">
                 <table class="w-full min-w-[54rem] text-left text-sm">
@@ -119,6 +134,11 @@
                     </tbody>
                 </table>
             </div>
+            @if ($units->hasPages())
+                <div class="border-t border-slate-200 px-5 py-3.5 dark:border-slate-800 sm:px-6">
+                    {{ $units->links() }}
+                </div>
+            @endif
         </section>
     </div>
 </x-app-layout>
