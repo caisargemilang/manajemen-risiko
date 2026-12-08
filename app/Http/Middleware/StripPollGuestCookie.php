@@ -16,7 +16,7 @@ class StripPollGuestCookie
     {
         $response = $next($request);
 
-        if ($request->is('notifications/poll') && $response->getStatusCode() === 401) {
+        if ($request->is('notifications/poll', 'dashboard/freshness') && $response->getStatusCode() === 401) {
             $response->headers->remove('Set-Cookie');
         }
 

@@ -23,7 +23,7 @@
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
-    <body class="font-sans antialiased bg-[#F4F6F8] text-slate-900 dark:bg-[#0B121B] dark:text-slate-100">
+    <body data-mutation-ok="{{ session()->has('ok') ? '1' : '' }}" class="font-sans antialiased bg-[#F4F6F8] text-slate-900 dark:bg-[#0B121B] dark:text-slate-100">
         <div data-scroll-progress class="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 origin-left scale-x-0 bg-[#0F766E] dark:bg-teal-400 print:hidden" aria-hidden="true"></div>
         <a href="#main-content" class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-[#0B2D48] focus:px-4 focus:py-2.5 focus:text-sm focus:font-semibold focus:text-white">
             Lewati ke konten utama

@@ -88,14 +88,35 @@ const initIndonesianValidation = () => {
     document.addEventListener('change', clearValidity, true);
 };
 
+const initCrossTabMutationSync = () => {
+    if (document.body?.dataset?.mutationOk !== '1') return;
+    const stamp = String(Date.now());
+    try {
+        localStorage.setItem('itpln_risk_data_version', stamp);
+    } catch (_) {
+        // Abaikan jika penyimpanan lokal dibatasi browser.
+    }
+    try {
+        if (typeof window.BroadcastChannel === 'function') {
+            const channel = new window.BroadcastChannel('itpln-risk-sync');
+            channel.postMessage({ type: 'mutated', at: stamp });
+            channel.close();
+        }
+    } catch (_) {
+        // Abaikan jika BroadcastChannel tidak didukung.
+    }
+};
+
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
         initIndonesianValidation();
         initCorporateMotion();
+        initCrossTabMutationSync();
     }, { once: true });
 } else {
     initIndonesianValidation();
     initCorporateMotion();
+    initCrossTabMutationSync();
 }
 
 Alpine.data('themeSwitch', () => ({
@@ -142,6 +163,160 @@ Alpine.data('loginForm', () => ({
     checkCapsLock(event) {
         if (event && typeof event.getModifierState === 'function') {
             this.capsLock = event.getModifierState('CapsLock');
+        }
+    },
+}));
+
+Alpine.data('dashboardFreshness', (config = {}) => ({
+    url: config.url || '',
+    signature: String(config.signature || ''),
+    staleNotice: false,
+    navigating: false,
+    checking: false,
+    lastCheckAt: Date.now(),
+    timer: null,
+    controller: null,
+    channel: null,
+    init() {
+        if (!this.url || !this.signature) return;
+
+        const stopSync = () => this.stop();
+        window.addEventListener('beforeunload', stopSync);
+        window.addEventListener('pagehide', stopSync);
+        document.addEventListener('submit', (event) => {
+            if (!event.defaultPrevented) {
+                this.stop();
+            }
+        });
+
+        window.addEventListener('pageshow', (event) => {
+            if (event.persisted) {
+                this.navigating = false;
+                this.check(true);
+            }
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && !this.navigating) {
+                this.check(false);
+            }
+        });
+
+        window.addEventListener('focus', () => {
+            if (document.visibilityState === 'visible' && !this.navigating) {
+                this.check(false);
+            }
+        });
+
+        window.addEventListener('storage', (event) => {
+            if (event.key === 'itpln_risk_data_version' && !this.navigating) {
+                this.check(true);
+            }
+        });
+
+        try {
+            if (typeof window.BroadcastChannel === 'function') {
+                this.channel = new window.BroadcastChannel('itpln-risk-sync');
+                this.channel.onmessage = () => {
+                    if (!this.navigating) {
+                        this.check(true);
+                    }
+                };
+            }
+        } catch (_) {
+            // Abaikan jika BroadcastChannel tidak didukung.
+        }
+
+        this.timer = window.setInterval(() => {
+            if (!this.navigating && document.visibilityState === 'visible') {
+                this.check(false);
+            }
+        }, 30000);
+    },
+    stop() {
+        this.navigating = true;
+        if (this.timer) {
+            window.clearInterval(this.timer);
+            this.timer = null;
+        }
+        if (this.controller) {
+            this.controller.abort();
+            this.controller = null;
+        }
+        if (this.channel) {
+            try {
+                this.channel.close();
+            } catch (_) {
+                // Abaikan error saat menutup kanal.
+            }
+            this.channel = null;
+        }
+    },
+    isUserInteracting() {
+        const active = document.activeElement;
+        if (active && ['INPUT', 'TEXTAREA', 'SELECT'].includes(active.tagName)) {
+            return true;
+        }
+        return Boolean(document.querySelector('#main-content details[open]'));
+    },
+    reloadNow(nextSignature = '') {
+        try {
+            sessionStorage.setItem('itpln_dash_reload_guard', JSON.stringify({
+                sig: nextSignature || this.signature,
+                at: Date.now(),
+            }));
+        } catch (_) {
+            // Abaikan jika sessionStorage dibatasi.
+        }
+        this.stop();
+        window.location.reload();
+    },
+    async check(force = false) {
+        if (this.navigating || this.checking || !this.url) return;
+        const now = Date.now();
+        if (!force && now - this.lastCheckAt < 1500) return;
+
+        this.lastCheckAt = now;
+        this.checking = true;
+        try {
+            if (this.controller) {
+                this.controller.abort();
+            }
+            this.controller = new AbortController();
+            const res = await window.fetch(this.url, {
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin',
+                cache: 'no-store',
+                signal: this.controller.signal,
+            });
+            if (res.status === 401 || res.status === 419 || res.redirected) {
+                this.stop();
+                return;
+            }
+            if (!res.ok) return;
+
+            const payload = await res.json();
+            if (this.navigating || !payload?.signature) return;
+
+            if (payload.signature !== this.signature) {
+                let recentlyReloaded = false;
+                try {
+                    const guard = JSON.parse(sessionStorage.getItem('itpln_dash_reload_guard') || 'null');
+                    recentlyReloaded = Boolean(guard && guard.sig === payload.signature && Date.now() - Number(guard.at || 0) < 10000);
+                } catch (_) {
+                    recentlyReloaded = false;
+                }
+
+                if (recentlyReloaded || this.isUserInteracting()) {
+                    this.staleNotice = true;
+                } else {
+                    this.reloadNow(payload.signature);
+                }
+            }
+        } catch (_) {
+            // Abaikan pembatalan atau gangguan jaringan sementara.
+        } finally {
+            this.checking = false;
         }
     },
 }));
@@ -412,7 +587,9 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     actionSummary: config.values?.action ?? '',
     picVal: config.values?.pic || '',
     startDate: config.values?.startDate || '',
+    startDateDisplay: config.values?.startDateDisplay ?? (config.values?.startDate ? config.values.startDate.split('-').reverse().join('/') : ''),
     dueDate: config.values?.dueDate || '',
+    dueDateDisplay: config.values?.dueDateDisplay ?? (config.values?.dueDate ? config.values.dueDate.split('-').reverse().join('/') : ''),
     monitoringMedia: config.values?.monitoringMedia || 'Rapat Evaluasi Triwulan & Laporan Unit',
     monitoringFrequency: config.values?.monitoringFrequency || 'Triwulan',
     status: config.values?.status || 'Belum Dilaksanakan',
@@ -420,6 +597,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     it: Number(config.values?.it ?? 2),
     approvedByName: config.values?.approvedByName ?? '',
     approvedAt: config.values?.approvedAt ?? '',
+    approvedAtDisplay: config.values?.approvedAtDisplay ?? (config.values?.approvedAt ? config.values.approvedAt.split('-').reverse().join('/') : ''),
 
     actionItems: (config.values?.actionItems && config.values.actionItems.length)
         ? config.values.actionItems.map((item) => ({ id: item?.id ?? null, description: item?.description ?? '' }))
@@ -495,6 +673,25 @@ Alpine.data('riskWizard', (configOrId = {}) => {
                 }
             }
         });
+
+        const dateInputs = [
+            ['#f_start_date', this.startDateDisplay],
+            ['#f_due', this.dueDateDisplay],
+            ['#f_approved_at', this.approvedAtDisplay],
+        ];
+        dateInputs.forEach(([sel, val]) => {
+            const el = this.$root.querySelector(sel);
+            if (el instanceof HTMLInputElement && val !== undefined && val !== null) {
+                el.value = String(val);
+            }
+        });
+
+        const actionEls = this.$root.querySelectorAll('input[name^="mitigation_actions["][name$="[description]"]');
+        actionEls.forEach((el, idx) => {
+            if (el instanceof HTMLInputElement && this.actionItems[idx]) {
+                el.value = String(this.actionItems[idx].description ?? '');
+            }
+        });
     },
 
     skOptions() {
@@ -553,6 +750,106 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         return `${d}/${m}/${y}`;
     },
 
+    parseFlexibleDate(raw) {
+        const val = String(raw ?? '').trim();
+        if (!val) return '';
+
+        let y = 0;
+        let m = 0;
+        let d = 0;
+        const isoMatch = val.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+        const dmyMatch = val.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+
+        if (isoMatch) {
+            y = Number(isoMatch[1]);
+            m = Number(isoMatch[2]);
+            d = Number(isoMatch[3]);
+        } else if (dmyMatch) {
+            d = Number(dmyMatch[1]);
+            m = Number(dmyMatch[2]);
+            y = Number(dmyMatch[3]);
+        } else {
+            return null;
+        }
+
+        if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) {
+            return null;
+        }
+        const probe = new Date(Date.UTC(y, m - 1, d));
+        if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== m - 1 || probe.getUTCDate() !== d) {
+            return null;
+        }
+
+        return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    },
+
+    dateErrorKey(field) {
+        return field === 'startDate' ? 'start_date' : (field === 'dueDate' ? 'due' : 'approved_at');
+    },
+
+    onDateDisplayInput(field, rawValue) {
+        const displayProp = `${field}Display`;
+        this[displayProp] = rawValue;
+        const parsed = this.parseFlexibleDate(rawValue);
+        if (parsed === '') {
+            this[field] = '';
+            this.clearError(this.dateErrorKey(field));
+        } else if (parsed) {
+            this[field] = parsed;
+            this.clearError(this.dateErrorKey(field));
+        } else {
+            this[field] = '';
+        }
+    },
+
+    onDateDisplayBlur(field) {
+        const displayProp = `${field}Display`;
+        const raw = String(this[displayProp] ?? '').trim();
+        if (!raw) {
+            this[field] = '';
+            this[displayProp] = '';
+            return;
+        }
+        const parsed = this.parseFlexibleDate(raw);
+        if (parsed) {
+            this[field] = parsed;
+            this[displayProp] = this.formatDateId(parsed);
+            this.clearError(this.dateErrorKey(field));
+        } else {
+            this[field] = '';
+            this.fieldErrors[this.dateErrorKey(field)] = 'Format tanggal tidak valid. Gunakan dd/mm/yyyy (contoh: 15/03/2026) atau yyyy-mm-dd.';
+        }
+    },
+
+    onNativeDatePick(field, isoValue) {
+        const displayProp = `${field}Display`;
+        const parsed = this.parseFlexibleDate(isoValue);
+        if (parsed) {
+            this[field] = parsed;
+            this[displayProp] = this.formatDateId(parsed);
+            this.clearError(this.dateErrorKey(field));
+        } else if (!isoValue) {
+            this[field] = '';
+            this[displayProp] = '';
+            this.clearError(this.dateErrorKey(field));
+        }
+    },
+
+    openDatePicker(refName) {
+        const picker = this.$refs?.[refName];
+        if (!(picker instanceof HTMLInputElement)) return;
+        try {
+            if (typeof picker.showPicker === 'function') {
+                picker.showPicker();
+                return;
+            }
+        } catch (_) {
+            // Lanjutkan fallback focus/click jika showPicker tidak diizinkan.
+        }
+        picker.focus();
+        picker.click();
+    },
+
     requiresResidual() {
         return this.isOutsideAppetite(this.li, this.ii);
     },
@@ -605,7 +902,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         this.option = nextOption;
         this.clearError('option');
         if (this.isAcceptOption()) {
-            ['action', 'pic', 'due'].forEach((n) => this.clearError(n));
+            ['action', 'pic', 'start_date', 'due'].forEach((n) => this.clearError(n));
             this.lt = this.effectiveLr();
             this.it = this.effectiveIr();
         }
@@ -785,7 +1082,9 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         this.actionSummary = d.action ?? '';
         this.picVal = d.pic || '';
         this.startDate = d.startDate || '';
+        this.startDateDisplay = d.startDateDisplay ?? (this.startDate ? this.formatDateId(this.startDate) : '');
         this.dueDate = d.dueDate || '';
+        this.dueDateDisplay = d.dueDateDisplay ?? (this.dueDate ? this.formatDateId(this.dueDate) : '');
         this.monitoringMedia = d.monitoringMedia || 'Rapat Evaluasi Triwulan & Laporan Unit';
         this.monitoringFrequency = d.monitoringFrequency || 'Triwulan';
         this.status = d.status || 'Belum Dilaksanakan';
@@ -793,6 +1092,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         this.it = Number(d.it ?? 2);
         this.approvedByName = d.approvedByName ?? '';
         this.approvedAt = d.approvedAt ?? '';
+        this.approvedAtDisplay = d.approvedAtDisplay ?? (this.approvedAt ? this.formatDateId(this.approvedAt) : '');
         this.actionItems = [{ id: null, description: '' }];
 
         if (this.$root instanceof HTMLElement) {
@@ -875,6 +1175,32 @@ Alpine.data('riskWizard', (configOrId = {}) => {
                     return false;
                 }
             }
+            const startRaw = String(this.startDateDisplay ?? '').trim();
+            if (startRaw) {
+                const parsedStart = this.parseFlexibleDate(startRaw);
+                if (!parsedStart) {
+                    this.fieldErrors.start_date = 'Format tanggal tidak valid. Gunakan dd/mm/yyyy (contoh: 15/03/2026) atau yyyy-mm-dd.';
+                    stepElement.querySelector('[name="start_date"]')?.focus();
+                    return false;
+                }
+                this.startDate = parsedStart;
+            } else {
+                this.startDate = '';
+            }
+
+            const dueRaw = String(this.dueDateDisplay ?? '').trim();
+            if (dueRaw) {
+                const parsedDue = this.parseFlexibleDate(dueRaw);
+                if (!parsedDue) {
+                    this.fieldErrors.due = 'Format tanggal tidak valid. Gunakan dd/mm/yyyy (contoh: 15/12/2026) atau yyyy-mm-dd.';
+                    stepElement.querySelector('[name="due"]')?.focus();
+                    return false;
+                }
+                this.dueDate = parsedDue;
+            } else {
+                this.dueDate = '';
+            }
+
             if (this.startDate && this.dueDate && this.dueDate < this.startDate) {
                 this.fieldErrors.due = 'Target waktu selesai harus sama atau setelah tanggal mulai.';
                 stepElement.querySelector('[name="due"]')?.focus();
@@ -888,15 +1214,30 @@ Alpine.data('riskWizard', (configOrId = {}) => {
             }
         }
 
-        if (step === 4 && (this.lt > this.effectiveLr() || this.it > this.effectiveIr())) {
-            if (this.lt > this.effectiveLr()) {
-                this.fieldErrors.lt = 'Target likelihood tidak boleh lebih besar dari likelihood residual.';
+        if (step === 4) {
+            const approvedRaw = String(this.approvedAtDisplay ?? '').trim();
+            if (approvedRaw) {
+                const parsedApproved = this.parseFlexibleDate(approvedRaw);
+                if (!parsedApproved) {
+                    this.fieldErrors.approved_at = 'Format tanggal pengesahan tidak valid. Gunakan dd/mm/yyyy (contoh: 08/12/2026) atau yyyy-mm-dd.';
+                    stepElement.querySelector('[name="approved_at"]')?.focus();
+                    return false;
+                }
+                this.approvedAt = parsedApproved;
+            } else {
+                this.approvedAt = '';
             }
-            if (this.it > this.effectiveIr()) {
-                this.fieldErrors.it = 'Target impact tidak boleh lebih besar dari impact residual.';
+
+            if (this.lt > this.effectiveLr() || this.it > this.effectiveIr()) {
+                if (this.lt > this.effectiveLr()) {
+                    this.fieldErrors.lt = 'Target likelihood tidak boleh lebih besar dari likelihood residual.';
+                }
+                if (this.it > this.effectiveIr()) {
+                    this.fieldErrors.it = 'Target impact tidak boleh lebih besar dari impact residual.';
+                }
+                stepElement.querySelector(this.lt > this.effectiveLr() ? '[name="lt"]' : '[name="it"]')?.focus();
+                return false;
             }
-            stepElement.querySelector(this.lt > this.effectiveLr() ? '[name="lt"]' : '[name="it"]')?.focus();
-            return false;
         }
 
         Array.from(stepElement.querySelectorAll('[name]')).forEach(({ name }) => this.clearError(name));

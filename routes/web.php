@@ -24,6 +24,10 @@ Route::get('/notifications/poll', [NotificationController::class, 'poll'])
     ->middleware('no.cache')
     ->name('notifications.poll');
 
+Route::get('/dashboard/freshness', [RiskController::class, 'dashboardFreshness'])
+    ->middleware('no.cache')
+    ->name('dashboard.freshness');
+
 Route::middleware(['auth', 'password.change', 'no.cache'])->group(function () {
     Route::get('/dashboard', [RiskController::class, 'dashboard'])->name('dashboard');
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');

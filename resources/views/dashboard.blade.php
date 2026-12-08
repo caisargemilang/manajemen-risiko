@@ -69,7 +69,20 @@
         </div>
     </x-slot>
 
-    <div class="mx-auto max-w-7xl space-y-7 px-4 py-6 sm:px-6 lg:px-8">
+    <div x-data="dashboardFreshness({
+            url: @js(route('dashboard.freshness', ['period_year' => $selectedPeriod->year], false)),
+            signature: @js($dashboardSignature ?? '')
+         })"
+         data-dashboard-signature="{{ $dashboardSignature ?? '' }}"
+         class="mx-auto max-w-7xl space-y-7 px-4 py-6 sm:px-6 lg:px-8">
+        <template x-if="staleNotice">
+            <div role="status" aria-live="polite" class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-teal-400 bg-teal-50 px-4 py-3 text-xs font-semibold text-teal-950 dark:border-teal-700 dark:bg-teal-950/60 dark:text-teal-100 print:hidden">
+                <span>Pembaruan data risiko terbaru telah tersedia pada periode {{ $selectedPeriod->year }}.</span>
+                <button type="button" @click="reloadNow()" class="inline-flex min-h-[2.25rem] items-center rounded-md bg-[#0F766E] px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800">
+                    Muat Ulang Dashboard
+                </button>
+            </div>
+        </template>
         {{-- PENGUMUMAN GLOBAL & TERTARGET --}}
         @if ($announcements->isNotEmpty())
             <section data-corp-section class="space-y-3" aria-label="Pengumuman resmi manajemen risiko">

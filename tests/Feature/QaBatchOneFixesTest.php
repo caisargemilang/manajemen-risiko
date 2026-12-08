@@ -973,14 +973,14 @@ class QaBatchOneFixesTest extends TestCase
         $this->assertSame($payload['action'], $inputVal('f_action_summary'));
         $this->assertSame('Kepala Bagian BPSR', $selectedVal('f_pic'));
         $this->assertSame(Risk::STATUS_ON_GOING, $selectedVal('f_status'));
-        $this->assertSame('2026-03-01', $inputVal('f_start_date'));
-        $this->assertSame('2026-11-30', $inputVal('f_due'));
+        $this->assertSame('01/03/2026', $inputVal('f_start_date'));
+        $this->assertSame('30/11/2026', $inputVal('f_due'));
         $this->assertSame('Dashboard Monitoring Bulanan', $inputVal('f_monitoring_media'));
         $this->assertSame('Bulanan', $selectedVal('f_monitoring_frequency'));
         $this->assertSame('1', $selectedVal('f_lt'));
         $this->assertSame('2', $selectedVal('f_it'));
         $this->assertSame('Dr. Uji Penyetuju BPSR', $inputVal('f_approved_by_name'));
-        $this->assertSame('2026-12-08', $inputVal('f_approved_at'));
+        $this->assertSame('08/12/2026', $inputVal('f_approved_at'));
 
         // Uji simpan ubah-satu-kolom memastikan seluruh nilai lain tetap utuh
         $updatePayload = $payload;
@@ -1186,5 +1186,230 @@ class QaBatchOneFixesTest extends TestCase
             ->assertOk()
             ->assertJson(['ok' => true]);
         $this->assertNotNull($infoNotif->fresh()->read_at);
+    }
+
+    public function test_batch9_dashboard_freshness_editable_mitigation_items_custom_dates_and_drilldowns(): void
+    {
+        $admin = $this->createAdmin();
+        [$bpsrUser, $bpsr] = $this->createUnitUser('BPSR');
+        $cat = RiskCategory::where('code', 'KR-01')->firstOrFail();
+        $obj = RiskObjective::where('ss_code', 'SS 01')->firstOrFail();
+        $period2026 = RiskPeriod::where('year', 2026)->firstOrFail();
+
+        // MINOR BARU 1: Guest endpoint freshness harus 401 tanpa Set-Cookie agar tidak memicu 419
+        $guestFresh = $this->getJson(route('dashboard.freshness', ['period_year' => 2026]));
+        $guestFresh->assertStatus(401)->assertJson(['authenticated' => false]);
+        $this->assertEmpty($guestFresh->headers->getCookies());
+
+        // Admin membuka Dashboard sebelum ada data (0 entri) dan mencatat signature awal
+        $adminDashHtml = (string) $this->actingAs($admin)
+            ->get(route('dashboard', ['period_year' => 2026]))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('dashboardFreshness', $adminDashHtml);
+        preg_match('/data-dashboard-signature="([^"]+)"/', $adminDashHtml, $sigMatch);
+        $initialSig = $sigMatch[1] ?? '';
+        $this->assertNotSame('', $initialSig);
+
+        $freshBefore = $this->actingAs($admin)
+            ->getJson(route('dashboard.freshness', ['period_year' => 2026]))
+            ->assertOk()
+            ->assertJson([
+                'authenticated' => true,
+                'signature' => $initialSig,
+                'total_risks' => 0,
+                'period_year' => 2026,
+            ]);
+        $this->assertSame($initialSig, $freshBefore->json('signature'));
+
+        // CATATAN PENGUJIAN + MINOR BARU 2: Simpan risiko dengan tanggal khas dd/mm/yyyy dan 2 butir mitigasi
+        $payload = [
+            'period_year' => 2026,
+            'risk_unit_id' => $bpsr->id,
+            'risk_objective_id' => $obj->id,
+            'ss_code' => $obj->ss_code,
+            'sk_code' => $obj->sk_code,
+            'objective_code' => $obj->sk_code,
+            'objective' => $obj->name,
+            'kpi_indicator' => 'Indikator Batch 9',
+            'work_program' => 'Program Kerja Batch 9',
+            'event' => 'Risiko Uji Batch 9 Custom Date & Mitigasi',
+            'risk_category_id' => $cat->id,
+            'cause' => 'Penyebab uji Batch 9',
+            'source' => 'Eksternal',
+            'impact_desc' => 'Dampak uji Batch 9',
+            'owner' => 'Kepala Bagian BPSR',
+            'related_unit' => 'Internal Unit Sendiri',
+            'raci_r' => 'Staf BPSR',
+            'raci_a' => 'Kepala Bagian BPSR',
+            'raci_c' => 'Admin Risiko',
+            'raci_i' => 'Rektorat',
+            'li' => 4,
+            'ii' => 5,
+            'control_availability' => 'Ada (Formal)',
+            'control_adequacy' => 'Memadai',
+            'control_execution' => 80,
+            'control' => 'SOP uji Batch 9',
+            'lr' => 4,
+            'ir' => 4,
+            'option' => 'Reducing',
+            'action' => '',
+            'mitigation_actions' => [
+                ['description' => 'Butir mitigasi awal satu'],
+                ['description' => 'Butir mitigasi awal dua'],
+            ],
+            'pic' => 'Kepala Bagian BPSR',
+            'start_date' => '05/03/2026',
+            'due' => '20/10/2026',
+            'monitoring_media' => 'Laporan Bulanan',
+            'monitoring_frequency' => 'Bulanan',
+            'status' => Risk::STATUS_ON_GOING,
+            'lt' => 2,
+            'it' => 2,
+            'approved_by_name' => 'Dr. Pimpinan BPSR',
+            'approved_at' => '10/12/2026',
+        ];
+
+        $this->actingAs($bpsrUser)
+            ->post(route('risks.store'), $payload)
+            ->assertRedirect()
+            ->assertSessionHas('ok');
+
+        $saved = Risk::where('event', 'Risiko Uji Batch 9 Custom Date & Mitigasi')->firstOrFail();
+        $this->assertSame('2026-03-05', $saved->start_date?->format('Y-m-d'));
+        $this->assertSame('2026-10-20', $saved->due?->format('Y-m-d'));
+        $this->assertSame('2026-12-10', $saved->approved_at?->format('Y-m-d'));
+        $this->assertSame(['Butir mitigasi awal satu', 'Butir mitigasi awal dua'], $saved->mitigationActions()->pluck('description')->all());
+
+        // MINOR BARU 1: Signature freshness Admin HARUS berubah setelah unit menambah risiko
+        $freshAfterCreate = $this->actingAs($admin)
+            ->getJson(route('dashboard.freshness', ['period_year' => 2026]))
+            ->assertOk()
+            ->assertJson([
+                'authenticated' => true,
+                'total_risks' => 1,
+            ]);
+        $this->assertNotSame($initialSig, $freshAfterCreate->json('signature'));
+
+        // MINOR BARU 2: Form Edit menampilkan penanda "Dapat Diedit", atribut aksesibel 14B, dan tanggal dd/mm/yyyy
+        $editHtml = (string) $this->actingAs($bpsrUser)
+            ->get(route('risks.edit', $saved))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('Dapat Diedit', $editHtml);
+        $this->assertStringContainsString('f_mitigation_action_', $editHtml);
+        $this->assertStringContainsString('Butir mitigasi awal satu', $editHtml);
+        $this->assertStringContainsString('Butir mitigasi awal dua', $editHtml);
+        $this->assertStringContainsString('value="05/03/2026"', $editHtml);
+        $this->assertStringContainsString('value="20/10/2026"', $editHtml);
+        $this->assertStringContainsString('value="10/12/2026"', $editHtml);
+
+        // Uji edit langsung butir mitigasi 14B (ubah butir #1 + tambah butir #3) dan tanggal baru dd/mm/yyyy
+        $existingActions = $saved->mitigationActions()->orderBy('sort_order')->get();
+        $updatePayload = $payload;
+        $updatePayload['action'] = $saved->action;
+        $updatePayload['mitigation_actions'] = [
+            ['id' => $existingActions[0]->id, 'description' => 'Butir mitigasi satu REVISI'],
+            ['id' => $existingActions[1]->id, 'description' => 'Butir mitigasi awal dua'],
+            ['id' => null, 'description' => 'Butir mitigasi baru tiga'],
+        ];
+        $updatePayload['start_date'] = '12/04/2026';
+        $updatePayload['due'] = '25/11/2026';
+
+        $this->actingAs($bpsrUser)
+            ->put(route('risks.update', $saved), $updatePayload)
+            ->assertRedirect()
+            ->assertSessionHas('ok');
+
+        $saved->refresh();
+        $this->assertSame('2026-04-12', $saved->start_date?->format('Y-m-d'));
+        $this->assertSame('2026-11-25', $saved->due?->format('Y-m-d'));
+        $this->assertSame(
+            ['Butir mitigasi satu REVISI', 'Butir mitigasi awal dua', 'Butir mitigasi baru tiga'],
+            $saved->mitigationActions()->orderBy('sort_order')->pluck('description')->all()
+        );
+        $this->assertStringContainsString('Butir mitigasi satu REVISI', (string) $saved->action);
+        $this->assertStringContainsString('Butir mitigasi baru tiga', (string) $saved->action);
+
+        // SEBAGIAN kecil: Drill-down overdue, appetite outside, dan Gantt 12 bulan untuk Admin & BPSR
+        $overdueRisk = Risk::create([
+            'risk_period_id' => $period2026->id,
+            'risk_unit_id' => $bpsr->id,
+            'user_id' => $bpsrUser->id,
+            'code' => '2026-KR-01-BPSR-97',
+            'ss_code' => 'SS 01',
+            'sk_code' => 'SS01-SK01',
+            'objective_code' => 'SS01-SK01',
+            'objective' => $obj->name,
+            'kpi_indicator' => 'Indikator overdue',
+            'work_program' => 'Program overdue',
+            'event' => 'Risiko Uji Overdue Batch 9',
+            'category' => $cat->sort_order ?: 1,
+            'risk_category_id' => $cat->id,
+            'cause' => 'Penyebab overdue',
+            'source' => 'Internal',
+            'impact_desc' => 'Dampak overdue',
+            'owner' => 'Kepala Bagian BPSR',
+            'related_unit' => 'Internal Unit Sendiri',
+            'li' => 4,
+            'ii' => 4,
+            'control' => 'SOP overdue',
+            'lr' => 2,
+            'ir' => 2,
+            'option' => 'Reducing',
+            'action' => 'Mitigasi overdue',
+            'pic' => 'Kepala Bagian BPSR',
+            'start_date' => today()->subMonths(2)->toDateString(),
+            'due' => today()->subDays(3)->toDateString(),
+            'status' => Risk::STATUS_ON_GOING,
+            'lt' => 1,
+            'it' => 1,
+            'review_status' => Risk::REVIEW_PENDING,
+        ]);
+
+        // Pastikan $saved punya target masa depan agar tidak ikut overdue
+        $saved->update([
+            'due' => today()->addMonths(4)->toDateString(),
+            'next_review_date' => today()->addMonths(2)->toDateString(),
+        ]);
+
+        foreach ([$bpsrUser, $admin] as $actor) {
+            // Overdue drill-down
+            $this->actingAs($actor)
+                ->get(route('risks.index', ['period_year' => 2026, 'monitoring' => 'overdue']))
+                ->assertOk()
+                ->assertSee('Jadwal Target Terlambat (Overdue)')
+                ->assertSee('id="row-' . $overdueRisk->code . '"', false)
+                ->assertDontSee('id="row-' . $saved->code . '"', false);
+
+            // Outside appetite drill-down ($saved lr=4, ir=4 = Ekstrem luar appetite; $overdueRisk lr=2, ir=2 = dalam appetite)
+            $this->actingAs($actor)
+                ->get(route('risks.index', ['period_year' => 2026, 'appetite' => 'outside']))
+                ->assertOk()
+                ->assertSee('Di Luar Batas Risk Appetite')
+                ->assertSee('id="row-' . $saved->code . '"', false)
+                ->assertDontSee('id="row-' . $overdueRisk->code . '"', false);
+
+            // Gantt 12 Bulan (Tab II Monitoring)
+            $this->actingAs($actor)
+                ->get(route('risks.index', ['period_year' => 2026, 'view_tab' => 'monitoring']))
+                ->assertOk()
+                ->assertSee('Monitoring &amp; Evaluasi Pelaksanaan Mitigasi Periode 2026', false)
+                ->assertSee('Hanya baca di tab ini');
+        }
+
+        // Validasi tanggal tidak valid (31/02/2026) dan due < start_date ditolak bersih
+        $badDatePayload = $updatePayload;
+        $badDatePayload['start_date'] = '31/02/2026';
+        $this->actingAs($bpsrUser)
+            ->put(route('risks.update', $saved), $badDatePayload)
+            ->assertSessionHasErrors('start_date');
+
+        $invertedDatePayload = $updatePayload;
+        $invertedDatePayload['start_date'] = '20/11/2026';
+        $invertedDatePayload['due'] = '01/05/2026';
+        $this->actingAs($bpsrUser)
+            ->put(route('risks.update', $saved), $invertedDatePayload)
+            ->assertSessionHasErrors('due');
     }
 }

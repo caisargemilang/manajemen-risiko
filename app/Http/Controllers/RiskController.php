@@ -19,6 +19,7 @@ use App\Services\RiskRegisterPdfDocument;
 use App\Services\RiskRegisterSpreadsheet;
 use App\Support\EvidenceUploadValidator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -81,6 +82,8 @@ class RiskController extends Controller
             ? UnlockRequest::where('status', UnlockRequest::STATUS_PENDING)->count()
             : 0;
 
+        $freshness = $this->buildDashboardSignature($user, $selectedPeriod);
+
         return view('dashboard', [
             'allRisks' => $risks,
             'rankedRisks' => $rankedRisks,
@@ -108,7 +111,94 @@ class RiskController extends Controller
             'periods' => $periods,
             'selectedPeriod' => $selectedPeriod,
             'isAdmin' => $isAdmin,
+            'dashboardSignature' => $freshness['signature'],
         ]);
+    }
+
+    public function dashboardFreshness(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json([
+                'authenticated' => false,
+                'signature' => null,
+                'total_risks' => 0,
+            ], 401);
+        }
+
+        if ($request->hasSession()) {
+            $request->session()->reflash();
+        }
+
+        $selectedPeriod = $this->resolveSelectedPeriod($request);
+        $freshness = $this->buildDashboardSignature($user, $selectedPeriod);
+
+        return response()->json([
+            'authenticated' => true,
+            'signature' => $freshness['signature'],
+            'total_risks' => $freshness['total_risks'],
+            'period_year' => (int) $selectedPeriod->year,
+        ]);
+    }
+
+    /**
+     * @return array{signature: string, total_risks: int}
+     */
+    private function buildDashboardSignature(User $user, RiskPeriod $selectedPeriod): array
+    {
+        $isAdmin = $user->isAdmin();
+
+        $riskStats = Risk::query()
+            ->where(function (Builder $q) use ($selectedPeriod) {
+                $q->where('risk_period_id', $selectedPeriod->id)
+                    ->orWhereNull('risk_period_id');
+            })
+            ->when(! $isAdmin, fn (Builder $query) => $this->scopeQueryToUnitUser($query, $user))
+            ->selectRaw('COUNT(*) as total_count, COALESCE(MAX(id), 0) as max_id, MAX(updated_at) as max_updated')
+            ->selectRaw('COALESCE(SUM(li * ii), 0) as sum_inh, COALESCE(SUM(lr * ir), 0) as sum_res, COALESCE(SUM(COALESCE(lt, lr) * COALESCE(it, ir)), 0) as sum_tgt, COALESCE(SUM(COALESCE(realization_pct, 0)), 0) as sum_real')
+            ->selectRaw('SUM(CASE WHEN review_status = ? THEN 1 ELSE 0 END) as cnt_approved', [Risk::REVIEW_APPROVED])
+            ->selectRaw('SUM(CASE WHEN review_status = ? THEN 1 ELSE 0 END) as cnt_revision', [Risk::REVIEW_REVISION])
+            ->selectRaw('SUM(CASE WHEN review_status = ? THEN 1 ELSE 0 END) as cnt_rejected', [Risk::REVIEW_REJECTED])
+            ->selectRaw('SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) as cnt_done', [Risk::STATUS_COMPLETED, 'Selesai'])
+            ->first();
+
+        $pendingUnlockCount = $isAdmin
+            ? UnlockRequest::where('status', UnlockRequest::STATUS_PENDING)->count()
+            : 0;
+
+        $annStats = Announcement::query()
+            ->activeForUser($user)
+            ->selectRaw('COUNT(*) as total_count, MAX(updated_at) as max_updated')
+            ->first();
+
+        $totalRisks = (int) ($riskStats->total_count ?? 0);
+        $fingerprint = implode('|', [
+            'u:' . $user->id,
+            'p:' . $selectedPeriod->id,
+            'po:' . ($selectedPeriod->is_open ? '1' : '0'),
+            'pp:' . ($selectedPeriod->active_phase ?? ''),
+            'pq:' . ($selectedPeriod->active_quarter ?? ''),
+            'pu:' . (string) $selectedPeriod->updated_at,
+            'rc:' . $totalRisks,
+            'rm:' . (int) ($riskStats->max_id ?? 0),
+            'ru:' . (string) ($riskStats->max_updated ?? ''),
+            'ri:' . (int) ($riskStats->sum_inh ?? 0),
+            'rr:' . (int) ($riskStats->sum_res ?? 0),
+            'rt:' . (int) ($riskStats->sum_tgt ?? 0),
+            'rp:' . (int) ($riskStats->sum_real ?? 0),
+            'ra:' . (int) ($riskStats->cnt_approved ?? 0),
+            'rv:' . (int) ($riskStats->cnt_revision ?? 0),
+            'rj:' . (int) ($riskStats->cnt_rejected ?? 0),
+            'rd:' . (int) ($riskStats->cnt_done ?? 0),
+            'ul:' . $pendingUnlockCount,
+            'ac:' . (int) ($annStats->total_count ?? 0),
+            'au:' . (string) ($annStats->max_updated ?? ''),
+        ]);
+
+        return [
+            'signature' => sha1($fingerprint),
+            'total_risks' => $totalRisks,
+        ];
     }
 
     public function index(Request $request)
@@ -210,6 +300,7 @@ class RiskController extends Controller
             || $request->filled('unit_id')
             || $request->filled('review_status')
             || $request->filled('appetite')
+            || $request->filled('monitoring')
             || ($request->filled('cell_l') && $request->filled('cell_i'));
 
         $defaultViewTab = $hasRegisterFilters
@@ -378,11 +469,12 @@ class RiskController extends Controller
         }
 
         $beforeSnapshot = $risk->toArray();
+        $beforeActions = $risk->mitigationActions()->orderBy('sort_order')->pluck('description')->values()->all();
         $priorAdminNote = $risk->last_admin_note ?: $risk->review_note;
 
         [$riskAttributes, $actionRows] = $this->validatedRiskData($request, $risk, $user, $period);
 
-        DB::transaction(function () use ($request, $risk, $riskAttributes, $actionRows, $beforeSnapshot, $priorAdminNote, $user): void {
+        DB::transaction(function () use ($request, $risk, $riskAttributes, $actionRows, $beforeSnapshot, $beforeActions, $priorAdminNote, $user): void {
             $risk->fill($riskAttributes);
 
             if ($request->hasFile('evidence_file')) {
@@ -414,6 +506,15 @@ class RiskController extends Controller
             $this->syncMitigationActions($risk, $actionRows);
 
             $diff = RiskHistory::buildDiff($beforeSnapshot, $risk->fresh()->toArray());
+            $afterActions = $risk->mitigationActions()->orderBy('sort_order')->pluck('description')->values()->all();
+            if ($beforeActions !== $afterActions) {
+                $diff[] = [
+                    'field' => 'mitigation_actions',
+                    'label' => '14B. Rincian Butir Tindakan Mitigasi',
+                    'before' => $beforeActions !== [] ? implode(' | ', $beforeActions) : '(Kosong)',
+                    'after' => $afterActions !== [] ? implode(' | ', $afterActions) : '(Kosong)',
+                ];
+            }
             RiskHistory::create([
                 'risk_id' => $risk->id,
                 'risk_unit_id' => $risk->risk_unit_id,
@@ -474,7 +575,11 @@ class RiskController extends Controller
                 ->with('error_risk_id', $risk->id);
         }
 
-        $monValidator = Validator::make($request->all(), [
+        $monPayload = $request->all();
+        $monPayload['next_review_date'] = $this->normalizeDateInput($monPayload['next_review_date'] ?? null);
+        $monPayload['approved_at'] = $this->normalizeDateInput($monPayload['approved_at'] ?? null);
+
+        $monValidator = Validator::make($monPayload, [
             'status' => ['required', Rule::in(Risk::EXECUTION_STATUSES)],
             'realization_pct' => ['required', 'integer', 'between:0,100'],
             'next_review_date' => ['nullable', 'date'],
@@ -982,7 +1087,19 @@ class RiskController extends Controller
         }
         if ($actionRows !== []) {
             $joinedActions = implode("\n", array_map(fn ($r, $i) => ($i + 1) . '. ' . $r['description'], $actionRows, array_keys($actionRows)));
-            $data['action'] = ! empty($data['action']) ? trim((string) $data['action']) : $joinedActions;
+            $prevJoinedActions = null;
+            if ($risk) {
+                $prevList = $risk->mitigationActions()->orderBy('sort_order')->pluck('description')->values()->all();
+                if ($prevList !== []) {
+                    $prevJoinedActions = implode("\n", array_map(fn ($desc, $i) => ($i + 1) . '. ' . $desc, $prevList, array_keys($prevList)));
+                }
+            }
+            $submittedSummary = trim((string) ($data['action'] ?? ''));
+            if ($submittedSummary === '' || ($prevJoinedActions !== null && $submittedSummary === $prevJoinedActions)) {
+                $data['action'] = $joinedActions;
+            } else {
+                $data['action'] = $submittedSummary;
+            }
         } elseif (! empty($data['action'])) {
             $lines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $data['action']) ?: [])));
             foreach ($lines as $line) {
@@ -995,14 +1112,18 @@ class RiskController extends Controller
             }
         }
 
+        $data['start_date'] = $this->normalizeDateInput($data['start_date'] ?? null);
+        $data['due'] = $this->normalizeDateInput($data['due'] ?? null);
         $data['realization_pct'] = $request->filled('realization_pct')
             ? (int) $request->input('realization_pct')
             : ($data['status'] === Risk::STATUS_COMPLETED ? 100 : ($data['status'] === Risk::STATUS_ON_GOING ? 50 : 0));
         $data['next_review_date'] = $request->filled('next_review_date')
-            ? $request->input('next_review_date')
+            ? $this->normalizeDateInput($request->input('next_review_date'))
             : ($period->monitoring_deadline?->toDateString() ?? today()->addMonths(3)->toDateString());
         $data['approved_by_name'] = $request->filled('approved_by_name') ? $request->input('approved_by_name') : null;
-        $data['approved_at'] = $request->filled('approved_at') ? $request->input('approved_at') : null;
+        $data['approved_at'] = $request->filled('approved_at')
+            ? $this->normalizeDateInput($request->input('approved_at'))
+            : null;
 
         $validator = Validator::make($data, [
             'risk_category_id' => ['required', Rule::exists('risk_categories', 'id')->where(function ($q) use ($risk) {
@@ -1076,6 +1197,10 @@ class RiskController extends Controller
             'action.required_if' => 'Rencana perlakuan / tindakan mitigasi wajib diisi untuk strategi yang dipilih.',
             'pic.required_if' => 'PIC Penanggung Jawab Pelaksanaan wajib dipilih.',
             'due.required_if' => 'Target waktu selesai wajib diisi.',
+            'start_date.date' => 'Format 17A Tanggal Mulai tidak valid. Gunakan dd/mm/yyyy atau yyyy-mm-dd.',
+            'due.date' => 'Format 17B Target Waktu Selesai tidak valid. Gunakan dd/mm/yyyy atau yyyy-mm-dd.',
+            'due.after_or_equal' => 'Target waktu selesai harus sama atau setelah tanggal mulai pelaksanaan.',
+            'approved_at.date' => 'Format 21B Tanggal Pengesahan tidak valid. Gunakan dd/mm/yyyy atau yyyy-mm-dd.',
             'control.required' => 'Uraian Existing Control (Pengendalian yang Ada) wajib diisi.',
             'status.required' => 'Status keseluruhan risiko wajib dipilih.',
         ]);
@@ -1457,6 +1582,36 @@ class RiskController extends Controller
             });
     }
 
+    private function normalizeDateInput(mixed $value): mixed
+    {
+        if (! is_string($value)) {
+            return $value;
+        }
+
+        $trimmed = trim($value);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/', $trimmed, $m)) {
+            $y = (int) $m[1];
+            $mo = (int) $m[2];
+            $d = (int) $m[3];
+
+            return checkdate($mo, $d, $y) ? sprintf('%04d-%02d-%02d', $y, $mo, $d) : $trimmed;
+        }
+
+        if (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/', $trimmed, $m)) {
+            $d = (int) $m[1];
+            $mo = (int) $m[2];
+            $y = (int) $m[3];
+
+            return checkdate($mo, $d, $y) ? sprintf('%04d-%02d-%02d', $y, $mo, $d) : $trimmed;
+        }
+
+        return $trimmed;
+    }
+
     private function applyOverdueMonitoringFilter(Builder $query): Builder
     {
         return $query->where(function (Builder $query): void {
@@ -1465,7 +1620,9 @@ class RiskController extends Controller
                     ->where(fn (Builder $status) => $status
                         ->whereNotIn('status', [Risk::STATUS_COMPLETED, 'Selesai'])
                         ->orWhereNull('status'))
-                    ->whereNotIn('option', ['Accepting', 'Terima']);
+                    ->where(fn (Builder $opt) => $opt
+                        ->whereNotIn('option', ['Accepting', 'Terima'])
+                        ->orWhereNull('option'));
             })->orWhereDate('next_review_date', '<', today());
         });
     }

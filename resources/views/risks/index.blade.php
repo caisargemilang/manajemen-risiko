@@ -34,11 +34,41 @@
                 'description' => $m->description,
             ])->values()->all();
         } elseif (! empty($editingRisk?->action)) {
-            $initialActionItems = [['id' => null, 'description' => $editingRisk->action]];
+            $splitLines = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', (string) $editingRisk->action) ?: [])));
+            $initialActionItems = $splitLines !== []
+                ? array_map(fn ($line) => ['id' => null, 'description' => preg_replace('/^\d+\.\s*/', '', $line)], $splitLines)
+                : [['id' => null, 'description' => $editingRisk->action]];
         } else {
             $initialActionItems = [['id' => null, 'description' => '']];
         }
     }
+
+    $formatDateDisplay = static function (?string $raw): string {
+        $val = trim((string) $raw);
+        if ($val === '') {
+            return '';
+        }
+        if (preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $val, $m)) {
+            return $m[3] . '/' . $m[2] . '/' . $m[1];
+        }
+
+        return $val;
+    };
+
+    $normalizeIsoDate = static function (?string $raw): string {
+        $val = trim((string) $raw);
+        if ($val === '') {
+            return '';
+        }
+        if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})$/', $val, $m) && checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return sprintf('%04d-%02d-%02d', (int) $m[1], (int) $m[2], (int) $m[3]);
+        }
+        if (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/', $val, $m) && checkdate((int) $m[2], (int) $m[1], (int) $m[3])) {
+            return sprintf('%04d-%02d-%02d', (int) $m[3], (int) $m[2], (int) $m[1]);
+        }
+
+        return '';
+    };
 
     $defaultObjective = $objectives->first();
     $savedRisks = $savedRisks ?? collect();
@@ -78,7 +108,9 @@
         'action' => '',
         'pic' => $unitPositions[0] ?? $defaultOwnerTitle,
         'startDate' => $selectedPeriod->year . '-01-15',
+        'startDateDisplay' => '15/01/' . $selectedPeriod->year,
         'dueDate' => $selectedPeriod->year . '-12-15',
+        'dueDateDisplay' => '15/12/' . $selectedPeriod->year,
         'monitoringMedia' => 'Rapat Evaluasi Triwulan & Laporan Unit',
         'monitoringFrequency' => 'Triwulan',
         'status' => Risk::STATUS_NOT_STARTED,
@@ -86,7 +118,12 @@
         'it' => 2,
         'approvedByName' => '',
         'approvedAt' => '',
+        'approvedAtDisplay' => '',
     ];
+
+    $rawStartDate = (string) old('start_date', $editingRisk?->start_date?->format('Y-m-d') ?? ($selectedPeriod->year . '-01-15'));
+    $rawDueDate = (string) old('due', $editingRisk?->due?->format('Y-m-d') ?? ($selectedPeriod->year . '-12-15'));
+    $rawApprovedAt = (string) old('approved_at', $editingRisk?->approved_at?->format('Y-m-d') ?? '');
 
     $wizardValues = [
         'ssCode' => (string) old('ss_code', $editingRisk->ss_code ?? $wizardCleanDefaults['ssCode']),
@@ -118,15 +155,18 @@
         'option' => (string) old('option', Risk::normalizeOption($editingRisk->option ?? 'Reducing')),
         'action' => (string) old('action', $editingRisk->action ?? ''),
         'pic' => (string) old('pic', $editingRisk->pic ?? ($unitPositions[0] ?? $defaultOwnerTitle)),
-        'startDate' => (string) old('start_date', $editingRisk?->start_date?->format('Y-m-d') ?? ($selectedPeriod->year . '-01-15')),
-        'dueDate' => (string) old('due', $editingRisk?->due?->format('Y-m-d') ?? ($selectedPeriod->year . '-12-15')),
+        'startDate' => $normalizeIsoDate($rawStartDate),
+        'startDateDisplay' => $formatDateDisplay($rawStartDate),
+        'dueDate' => $normalizeIsoDate($rawDueDate),
+        'dueDateDisplay' => $formatDateDisplay($rawDueDate),
         'monitoringMedia' => (string) old('monitoring_media', $editingRisk->monitoring_media ?? 'Rapat Evaluasi Triwulan & Laporan Unit'),
         'monitoringFrequency' => (string) old('monitoring_frequency', $editingRisk->monitoring_frequency ?? 'Triwulan'),
         'status' => (string) old('status', $editingRisk->status ?? Risk::STATUS_NOT_STARTED),
         'lt' => (int) old('lt', $editingRisk?->lt ?? ($editingRisk?->target_likelihood ?? 2)),
         'it' => (int) old('it', $editingRisk?->it ?? ($editingRisk?->target_impact ?? 2)),
         'approvedByName' => (string) old('approved_by_name', $editingRisk->approved_by_name ?? ''),
-        'approvedAt' => (string) old('approved_at', $editingRisk?->approved_at?->format('Y-m-d') ?? ''),
+        'approvedAt' => $normalizeIsoDate($rawApprovedAt),
+        'approvedAtDisplay' => $formatDateDisplay($rawApprovedAt),
         'actionItems' => $initialActionItems,
     ];
 
@@ -901,23 +941,40 @@
                                     <div class="rounded-md border border-slate-300 bg-white p-4 dark:border-slate-700 dark:bg-[#111B27]">
                                         <div class="flex flex-wrap items-center justify-between gap-2">
                                             <div>
-                                                <label class="block text-sm font-semibold text-slate-900 dark:text-white">
-                                                    14B. Rincian Butir Tindakan Mitigasi (Terhubung ke Gantt 12 Bulan) <span x-show="!isAcceptOption()" class="text-rose-600 dark:text-rose-400">*</span>
-                                                </label>
-                                                <p class="text-xs text-slate-600 dark:text-slate-300">Setiap butir akan menjadi baris kerja terpisah pada tab Monitoring &amp; Evaluasi (B1 s/d B12).</p>
+                                                <div class="flex flex-wrap items-center gap-2">
+                                                    <span id="lbl_mitigation_actions" class="block text-sm font-semibold text-slate-900 dark:text-white">
+                                                        14B. Rincian Butir Tindakan Mitigasi (Terhubung ke Gantt 12 Bulan) <span x-show="!isAcceptOption()" class="text-rose-600 dark:text-rose-400">*</span>
+                                                    </span>
+                                                    @if ($canEditPlanning)
+                                                        <span class="inline-flex items-center rounded border border-teal-300 bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-900 dark:border-teal-700 dark:bg-teal-950/60 dark:text-teal-200">
+                                                            Dapat Diedit
+                                                        </span>
+                                                    @else
+                                                        <span class="inline-flex items-center rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+                                                            Hanya Baca (Read-Only)
+                                                        </span>
+                                                    @endif
+                                                </div>
+                                                <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-300">
+                                                    {{ $canEditPlanning ? 'Ubah teks butir langsung pada kotak isian di bawah, atau tambah/hapus baris. Setiap butir menjadi baris kerja pada tab Monitoring & Evaluasi (B1 s/d B12).' : 'Terkunci mengikuti status fase perencanaan saat ini. Setiap butir terhubung ke tab Monitoring & Evaluasi (B1 s/d B12).' }}
+                                                </p>
                                             </div>
                                             <button type="button" @click="addActionItem()" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-[#0F766E] bg-teal-50 px-3.5 py-2 text-xs font-bold text-[#0F766E] hover:bg-teal-100 dark:border-teal-400 dark:bg-teal-950/50 dark:text-teal-200">
                                                 + Tambah Tindakan
                                             </button>
                                         </div>
 
-                                        <div class="mt-3 space-y-2.5">
+                                        <div class="mt-3 space-y-2.5" role="group" aria-labelledby="lbl_mitigation_actions">
                                             <template x-for="(item, idx) in actionItems" :key="idx">
                                                 <div class="flex items-start gap-2">
-                                                    <span class="mt-2.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded bg-slate-200 font-mono text-xs font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200" x-text="idx + 1"></span>
+                                                    <label :for="`f_mitigation_action_${idx + 1}`" class="sr-only" x-text="`Butir tindakan mitigasi ${idx + 1}`"></label>
+                                                    <span aria-hidden="true" class="mt-2.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded bg-slate-200 font-mono text-xs font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200" x-text="idx + 1"></span>
                                                     <input type="hidden" :name="`mitigation_actions[${idx}][id]`" :value="item.id || ''">
                                                     <input type="text"
+                                                           :id="`f_mitigation_action_${idx + 1}`"
                                                            :name="`mitigation_actions[${idx}][description]`"
+                                                           :aria-label="`Butir tindakan mitigasi ${idx + 1}`"
+                                                           :value="item.description"
                                                            x-model="item.description"
                                                            :required="!isAcceptOption() && !String(actionSummary || '').trim() && idx === 0"
                                                            @input="clearError('action')"
@@ -926,7 +983,7 @@
                                                     <button type="button"
                                                             x-show="actionItems.length > 1"
                                                             @click="removeActionItem(idx)"
-                                                            aria-label="Hapus butir tindakan"
+                                                            :aria-label="`Hapus butir tindakan mitigasi ${idx + 1}`"
                                                             class="inline-flex min-h-[2.75rem] items-center rounded-md border border-rose-300 bg-rose-50 px-3 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
                                                         Hapus
                                                     </button>
@@ -968,16 +1025,33 @@
                                             <label for="f_start_date" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
                                                 17A. Tanggal Mulai Pelaksanaan <span x-show="!isAcceptOption()" class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
-                                            <input id="f_start_date" type="date" name="start_date" value="{{ $wizardValues['startDate'] }}" x-model="startDate" :required="!isAcceptOption()" @change="clearError('start_date')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-                                            <p class="mt-1 font-mono text-[11px] text-slate-600 dark:text-slate-400">Format dd/mm/yyyy: <strong x-text="formatDateId(startDate)"></strong></p>
+                                            <div class="mt-1 flex items-stretch gap-1.5">
+                                                <input id="f_start_date" type="text" inputmode="numeric" name="start_date" value="{{ $wizardValues['startDateDisplay'] }}" x-model="startDateDisplay" @input="onDateDisplayInput('startDate', $event.target.value)" @blur="onDateDisplayBlur('startDate')" :required="!isAcceptOption()" placeholder="dd/mm/yyyy (mis. 15/01/{{ $selectedPeriod->year }})" autocomplete="off" class="min-h-[2.75rem] flex-1 rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                                <div class="relative shrink-0">
+                                                    <input type="date" x-ref="startDatePicker" value="{{ $wizardValues['startDate'] }}" :value="startDate" @change="onNativeDatePick('startDate', $event.target.value)" tabindex="-1" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full opacity-0">
+                                                    <button type="button" @click="openDatePicker('startDatePicker')" aria-label="Pilih Tanggal Mulai Pelaksanaan dari kalender" title="Pilih dari kalender" class="inline-flex min-h-[2.75rem] min-w-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path stroke-linecap="round" d="M16 2v4M8 2v4M3 10h18"/></svg>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <p class="mt-1 font-mono text-[11px] text-slate-600 dark:text-slate-400">Format dd/mm/yyyy atau yyyy-mm-dd · Tersimpan: <strong x-text="formatDateId(startDate)">{{ $wizardValues['startDateDisplay'] ?: '-' }}</strong></p>
+                                            <span x-cloak x-show="errorFor('start_date')" x-text="errorFor('start_date')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                         </div>
 
                                         <div>
                                             <label for="f_due" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
                                                 17B. Target Waktu Selesai <span x-show="!isAcceptOption()" class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
-                                            <input id="f_due" type="date" name="due" value="{{ $wizardValues['dueDate'] }}" x-model="dueDate" :required="!isAcceptOption()" @change="clearError('due')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-                                            <p class="mt-1 font-mono text-[11px] text-slate-600 dark:text-slate-400">Format dd/mm/yyyy: <strong x-text="formatDateId(dueDate)"></strong></p>
+                                            <div class="mt-1 flex items-stretch gap-1.5">
+                                                <input id="f_due" type="text" inputmode="numeric" name="due" value="{{ $wizardValues['dueDateDisplay'] }}" x-model="dueDateDisplay" @input="onDateDisplayInput('dueDate', $event.target.value)" @blur="onDateDisplayBlur('dueDate')" :required="!isAcceptOption()" placeholder="dd/mm/yyyy (mis. 15/12/{{ $selectedPeriod->year }})" autocomplete="off" class="min-h-[2.75rem] flex-1 rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                                <div class="relative shrink-0">
+                                                    <input type="date" x-ref="dueDatePicker" value="{{ $wizardValues['dueDate'] }}" :value="dueDate" @change="onNativeDatePick('dueDate', $event.target.value)" tabindex="-1" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full opacity-0">
+                                                    <button type="button" @click="openDatePicker('dueDatePicker')" aria-label="Pilih Target Waktu Selesai dari kalender" title="Pilih dari kalender" class="inline-flex min-h-[2.75rem] min-w-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                                                        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path stroke-linecap="round" d="M16 2v4M8 2v4M3 10h18"/></svg>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <p class="mt-1 font-mono text-[11px] text-slate-600 dark:text-slate-400">Format dd/mm/yyyy atau yyyy-mm-dd · Tersimpan: <strong x-text="formatDateId(dueDate)">{{ $wizardValues['dueDateDisplay'] ?: '-' }}</strong></p>
                                             <span x-cloak x-show="errorFor('due')" x-text="errorFor('due')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                         </div>
 
@@ -1176,7 +1250,16 @@
                                     </div>
                                     <div>
                                         <label for="f_approved_at" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">21B. Tanggal Pengesahan Unit</label>
-                                        <input id="f_approved_at" type="date" name="approved_at" value="{{ $wizardValues['approvedAt'] }}" x-model="approvedAt" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                        <div class="mt-1 flex items-stretch gap-1.5">
+                                            <input id="f_approved_at" type="text" inputmode="numeric" name="approved_at" value="{{ $wizardValues['approvedAtDisplay'] }}" x-model="approvedAtDisplay" @input="onDateDisplayInput('approvedAt', $event.target.value)" @blur="onDateDisplayBlur('approvedAt')" placeholder="dd/mm/yyyy (opsional)" autocomplete="off" class="min-h-[2.75rem] flex-1 rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                            <div class="relative shrink-0">
+                                                <input type="date" x-ref="approvedAtPicker" value="{{ $wizardValues['approvedAt'] }}" :value="approvedAt" @change="onNativeDatePick('approvedAt', $event.target.value)" tabindex="-1" aria-hidden="true" class="pointer-events-none absolute inset-0 h-full w-full opacity-0">
+                                                <button type="button" @click="openDatePicker('approvedAtPicker')" aria-label="Pilih Tanggal Pengesahan Unit dari kalender" title="Pilih dari kalender" class="inline-flex min-h-[2.75rem] min-w-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+                                                    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path stroke-linecap="round" d="M16 2v4M8 2v4M3 10h18"/></svg>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <span x-cloak x-show="errorFor('approved_at')" x-text="errorFor('approved_at')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                     </div>
                                 </div>
                             </section>
@@ -1293,6 +1376,28 @@
                         @endif
                     </div>
                 </form>
+
+                @if ($selectedAppetite || $selectedMonitoring || ($selectedCellL && $selectedCellI))
+                    <div class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-teal-300 bg-teal-50/70 px-3.5 py-2 text-xs text-teal-950 dark:border-teal-700 dark:bg-teal-950/40 dark:text-teal-100 print:hidden">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="font-bold">Filter Drill-Down Aktif:</span>
+                            @if ($selectedMonitoring === 'overdue')
+                                <span class="rounded border border-rose-300 bg-rose-50 px-2 py-0.5 font-semibold text-rose-900 dark:border-rose-700 dark:bg-rose-950/60 dark:text-rose-200">Jadwal Target Terlambat (Overdue)</span>
+                            @endif
+                            @if ($selectedAppetite === 'outside')
+                                <span class="rounded border border-amber-300 bg-amber-50 px-2 py-0.5 font-semibold text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">Di Luar Batas Risk Appetite</span>
+                            @elseif ($selectedAppetite === 'within')
+                                <span class="rounded border border-teal-300 bg-white px-2 py-0.5 font-semibold text-teal-900 dark:border-teal-700 dark:bg-slate-900 dark:text-teal-200">Dalam Batas Risk Appetite</span>
+                            @endif
+                            @if ($selectedCellL && $selectedCellI)
+                                <span class="rounded border border-slate-300 bg-white px-2 py-0.5 font-mono font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">Sel Matriks {{ ucfirst($selectedMapStage) }}: P={{ $selectedCellL }} x I={{ $selectedCellI }}</span>
+                            @endif
+                        </div>
+                        <a href="{{ route('risks.index', ['period_year' => $selectedPeriod->year, 'view_tab' => 'register']) }}" class="font-semibold text-[#084B66] underline underline-offset-4 hover:text-[#0F766E] dark:text-teal-300">
+                            Tampilkan Semua Entri
+                        </a>
+                    </div>
+                @endif
 
                 <div class="mt-4 overflow-x-auto">
                     <table class="w-full min-w-[74rem] border-collapse text-left text-xs">
@@ -1632,7 +1737,10 @@
                                 <table class="w-full min-w-[62rem] border-collapse text-xs">
                                     <thead>
                                         <tr class="text-center text-[11px] font-bold text-slate-900 dark:text-white">
-                                            <th rowspan="2" class="w-64 border border-slate-300 bg-slate-100 px-3 py-2 text-left dark:border-slate-700 dark:bg-slate-800">Rincian Tindakan Mitigasi</th>
+                                            <th rowspan="2" class="w-64 border border-slate-300 bg-slate-100 px-3 py-2 text-left dark:border-slate-700 dark:bg-slate-800">
+                                                <span>Rincian Tindakan Mitigasi</span>
+                                                <span class="mt-0.5 block font-normal text-[10px] text-slate-600 dark:text-slate-300">Hanya baca di tab ini · ubah teks lewat menu Ubah pada Tab I</span>
+                                            </th>
                                             <th colspan="3" class="border border-slate-300 bg-teal-100/90 px-2 py-1.5 text-teal-950 dark:border-slate-700 dark:bg-teal-950/70 dark:text-teal-200">Triwulan 1</th>
                                             <th colspan="3" class="border border-slate-300 bg-sky-100/90 px-2 py-1.5 text-sky-950 dark:border-slate-700 dark:bg-sky-950/70 dark:text-sky-200">Triwulan 2</th>
                                             <th colspan="3" class="border border-slate-300 bg-amber-100/90 px-2 py-1.5 text-amber-950 dark:border-slate-700 dark:bg-amber-950/70 dark:text-amber-200">Triwulan 3</th>
