@@ -8,6 +8,7 @@ use App\Models\RiskCategory;
 use App\Models\RiskObjective;
 use App\Models\RiskPeriod;
 use App\Models\RiskUnit;
+use App\Models\SystemNotification;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -168,7 +169,7 @@ class QaBatchOneFixesTest extends TestCase
 
         // POST /logout destroys session and rotates remember_token (M2)
         $logoutResponse = $this->actingAs($unitUser)->post('/logout');
-        $logoutResponse->assertRedirect('/');
+        $logoutResponse->assertRedirect(route('login'));
         $this->assertGuest();
         $this->assertNotSame('old-remember-token-value', $unitUser->fresh()->getRememberToken());
 
@@ -651,5 +652,169 @@ class QaBatchOneFixesTest extends TestCase
         $this->assertStringContainsString('login-fields-grid', $loginHtml);
         $this->assertStringContainsString('max-height: 540px', $loginHtml);
         $this->assertLessThan(strpos($loginHtml, 'id="site-title"'), strpos($loginHtml, 'id="login-card"'));
+    }
+
+    public function test_batch6_all_six_minors_session_poll_monitoring_txt_password_reset_and_wizard_reset(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake(config('filesystems.evidence_disk', 'public'));
+        $admin = $this->createAdmin();
+        [$fketUser, $fket] = $this->createUnitUser('FKET');
+        $cat = RiskCategory::where('code', 'KR-01')->firstOrFail();
+
+        // MINOR 1: Polling /notifications/poll saat guest harus 401 JSON tanpa Set-Cookie (tidak menimpa cookie CSRF /login)
+        $guestPoll = $this->get(route('notifications.poll'));
+        $guestPoll->assertStatus(401)
+            ->assertJson(['authenticated' => false, 'unread_count' => 0]);
+        $this->assertSame([], $guestPoll->headers->getCookies(), 'Guest 401 poll tidak boleh mengirim Set-Cookie.');
+
+        // MINOR 1: Polling /notifications/poll saat login harus mempertahankan flash session (reflash)
+        $this->actingAs($admin)
+            ->withSession(['ok' => 'Pesan uji flash tetap aman'])
+            ->get(route('notifications.poll'))
+            ->assertOk();
+        $this->assertSame('Pesan uji flash tetap aman', session('ok'));
+
+        // MINOR 1: Logout langsung redirect ke /login dalam 1 hop
+        $this->actingAs($admin)
+            ->post('/logout')
+            ->assertRedirect(route('login'));
+
+        // MINOR 4: Password salah pada akun terdaftar & email tidak dikenal sama-sama redirect langsung ke /login dengan banner alert generik
+        $wrongPassResp = $this->post('/login', [
+            'email' => $admin->email,
+            'password' => 'PasswordSalah#999',
+        ]);
+        $wrongPassResp->assertRedirect(route('login'))
+            ->assertSessionHasErrors('email');
+
+        $this->followingRedirects()
+            ->post('/login', [
+                'email' => $admin->email,
+                'password' => 'PasswordSalah#999',
+            ])
+            ->assertOk()
+            ->assertSee('role="alert"', false)
+            ->assertSee('Email atau kata sandi tidak sesuai dengan catatan sistem.');
+
+        $this->followingRedirects()
+            ->post('/login', [
+                'email' => 'akun.tidak.ada@itpln.test',
+                'password' => 'PasswordSalah#999',
+            ])
+            ->assertOk()
+            ->assertSee('role="alert"', false)
+            ->assertSee('Email atau kata sandi tidak sesuai dengan catatan sistem.');
+
+        // MINOR 2: Upload .txt pada Berkas Utama di Tab II Monitoring tetap di Tab II dengan banner error jelas dan tidak membuka wizard Tab I
+        $period = RiskPeriod::where('year', 2026)->firstOrFail();
+        $risk = Risk::create([
+            'risk_period_id' => $period->id,
+            'risk_unit_id' => $fket->id,
+            'user_id' => $fketUser->id,
+            'code' => 'ITPLN-2026-KR-01-FKET-01',
+            'ss_code' => 'SS 01',
+            'sk_code' => 'SS01-SK01',
+            'objective_code' => 'SS01-SK01',
+            'objective' => 'Peningkatan mutu pembelajaran FKET',
+            'kpi_indicator' => 'Ketercapaian target >= 95%',
+            'work_program' => 'Program Kerja FKET 2026',
+            'event' => 'Risiko Uji Batch 6 Monitoring Tab II',
+            'category' => $cat->name,
+            'risk_category_id' => $cat->id,
+            'cause' => 'Dokumentasi belum lengkap',
+            'source' => 'Internal',
+            'impact_desc' => 'Validasi tertunda',
+            'owner' => 'Dekan FKET',
+            'related_unit' => 'Internal Unit Sendiri',
+            'li' => 3,
+            'ii' => 3,
+            'control' => 'SOP pemeriksaan berkala',
+            'lr' => 2,
+            'ir' => 2,
+            'option' => 'Reducing',
+            'action' => 'Penerapan checklist verifikasi',
+            'pic' => 'Dekan FKET',
+            'start_date' => '2026-01-15',
+            'due' => '2026-12-15',
+            'status' => Risk::STATUS_NOT_STARTED,
+            'lt' => 1,
+            'it' => 2,
+            'review_status' => Risk::REVIEW_PENDING,
+        ]);
+
+        SystemNotification::create([
+            'for_admin' => true,
+            'sender_id' => $fketUser->id,
+            'risk_id' => $risk->id,
+            'type' => 'risk_submitted',
+            'requires_action' => true,
+            'title' => 'Pengajuan Uji Batch 6',
+            'message' => 'Pengajuan uji untuk verifikasi pembersihan notifikasi saat risiko dihapus.',
+            'action_url' => route('risks.index'),
+        ]);
+
+        $txtEvidence = \Illuminate\Http\UploadedFile::fake()->createWithContent('dokumen_salah.txt', 'Teks biasa bukan PDF/Office.');
+        $monResp = $this->actingAs($fketUser)->post(route('risks.monitoring.update', $risk), [
+            'status' => Risk::STATUS_ON_GOING,
+            'realization_pct' => 40,
+            'evidence_file' => $txtEvidence,
+        ]);
+
+        $monResp->assertRedirect(route('risks.index', ['period_year' => 2026, 'view_tab' => 'monitoring']))
+            ->assertSessionHasErrors('evidence_file')
+            ->assertSessionHas('error_context', 'monitoring')
+            ->assertSessionHas('error_risk_id', $risk->id);
+
+        $monFollow = $this->actingAs($fketUser)
+            ->followingRedirects()
+            ->post(route('risks.monitoring.update', $risk), [
+                'status' => Risk::STATUS_ON_GOING,
+                'realization_pct' => 40,
+                'evidence_file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('dokumen_salah2.txt', 'Teks biasa'),
+            ]);
+        $monFollow->assertOk()
+            ->assertSee('role="alert"', false)
+            ->assertSee(\App\Support\EvidenceUploadValidator::FORMAT_ERROR_MESSAGE)
+            ->assertSee("mainTab: 'monitoring'", false)
+            ->assertSee('formOpen: false', false);
+
+        // MINOR 3: Reset password Akun Unit dengan konfirmasi tidak cocok menampilkan banner jelas dan tidak mengubah sandi lama
+        $originalHash = $fketUser->password;
+        $resetResp = $this->actingAs($admin)->put(route('admin.accounts.password.reset', $fketUser), [
+            'password' => 'SandiBaru#2026!',
+            'password_confirmation' => 'SandiBeda#2026!',
+            'page' => '2',
+        ]);
+        $resetResp->assertRedirect(route('admin.accounts.index', ['page' => '2']))
+            ->assertSessionHasErrors('password')
+            ->assertSessionHas('password_reset_error_user_id', $fketUser->id)
+            ->assertSessionHas('password_reset_error_message', 'Konfirmasi kata sandi tidak cocok.');
+        $this->assertSame($originalHash, $fketUser->fresh()->password);
+
+        $this->actingAs($admin)
+            ->followingRedirects()
+            ->put(route('admin.accounts.password.reset', $fketUser), [
+                'password' => 'SandiBaru#2026!',
+                'password_confirmation' => 'SandiBeda#2026!',
+            ])
+            ->assertOk()
+            ->assertSee('role="alert"', false)
+            ->assertSee('Konfirmasi kata sandi tidak cocok.');
+
+        // MINOR 5 & MINOR 6: Reset state wizard pada Batalkan, layout ringkas 845px (<details> + grid-cols-2 sm:grid-cols-4)
+        $this->actingAs($fketUser)->get(route('risks.index'))
+            ->assertOk()
+            ->assertSee('resetWizard()', false)
+            ->assertSee('open-fresh-risk-wizard', false)
+            ->assertSee('cleanDefaults', false)
+            ->assertSee('<details', false)
+            ->assertSee('grid-cols-2 gap-2 sm:grid-cols-4', false);
+
+        // Pembersihan notifikasi yatim saat risiko dihapus
+        $this->assertSame(1, SystemNotification::where('risk_id', $risk->id)->count());
+        $this->actingAs($fketUser)->delete(route('risks.destroy', $risk))
+            ->assertRedirect();
+        $this->assertDatabaseMissing('risks', ['id' => $risk->id]);
+        $this->assertSame(0, SystemNotification::where('risk_id', $risk->id)->count());
     }
 }

@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
 
@@ -115,12 +116,27 @@ class AccountController extends Controller
     {
         abort_unless($user->role === User::ROLE_UNIT, 404);
 
-        $data = $request->validate([
-            'password' => ['required', 'confirmed', Password::min(12)->mixedCase()->numbers()->symbols()],
+        $validator = Validator::make($request->all(), [
+            'password' => ['bail', 'required', 'confirmed', Password::min(12)->mixedCase()->numbers()->symbols()],
         ], [
-            'password.min' => 'Kata sandi harus terdiri dari sedikitnya 12 karakter.',
+            'password.required' => 'Kata sandi baru wajib diisi.',
             'password.confirmed' => 'Konfirmasi kata sandi tidak cocok.',
+            'password.min' => 'Kata sandi harus terdiri dari sedikitnya 12 karakter.',
         ]);
+
+        if ($validator->fails()) {
+            $redirectParams = array_filter([
+                'page' => $request->input('page'),
+                'q' => $request->input('q'),
+            ], fn ($v) => $v !== null && $v !== '');
+
+            return redirect()->route('admin.accounts.index', $redirectParams)
+                ->withErrors($validator)
+                ->with('password_reset_error_user_id', $user->id)
+                ->with('password_reset_error_message', $validator->errors()->first());
+        }
+
+        $data = $validator->validated();
 
         $user->password = Hash::make($data['password']);
         $user->must_change_password = true;
@@ -135,6 +151,12 @@ class AccountController extends Controller
             statusLabel: 'Reset Sandi'
         );
 
-        return redirect()->route('admin.accounts.index')->with('ok', 'Kata sandi akun ' . $user->name . ' berhasil diatur ulang.');
+        $redirectParams = array_filter([
+            'page' => $request->input('page'),
+            'q' => $request->input('q'),
+        ], fn ($v) => $v !== null && $v !== '');
+
+        return redirect()->route('admin.accounts.index', $redirectParams)
+            ->with('ok', 'Kata sandi akun ' . $user->name . ' berhasil diatur ulang.');
     }
 }

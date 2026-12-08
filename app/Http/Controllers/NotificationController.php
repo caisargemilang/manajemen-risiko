@@ -48,6 +48,19 @@ class NotificationController extends Controller
     public function poll(Request $request): JsonResponse
     {
         $user = $request->user();
+        if (! $user) {
+            return response()->json([
+                'authenticated' => false,
+                'unread_count' => 0,
+                'items' => [],
+            ], 401);
+        }
+
+        // Pertahankan flash errors/ok/status agar polling latar tidak mengonsumsi pesan validasi halaman aktif
+        if ($request->hasSession()) {
+            $request->session()->reflash();
+        }
+
         $bellQuery = SystemNotification::activeInBell($user);
         $activeCount = (clone $bellQuery)->count();
 

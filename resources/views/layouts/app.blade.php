@@ -51,7 +51,7 @@
 
                 @if (isset($header))
                     <header class="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27] print:hidden">
-                        <div class="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
+                        <div class="mx-auto max-w-7xl px-4 py-3.5 sm:px-6 sm:py-4 lg:px-8 lg:py-5">
                             {{ $header }}
                         </div>
                     </header>

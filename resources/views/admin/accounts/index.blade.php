@@ -10,17 +10,20 @@
         </div>
     </x-slot>
 
-    <div class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+    <div x-data="{ clientError: '' }"
+         @account-reset-error.window="clientError = $event.detail"
+         class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         @if (session('ok'))
             <div class="rounded-md border border-teal-300 bg-teal-50 px-4 py-3 text-sm font-semibold text-teal-950 dark:border-teal-700 dark:bg-teal-950/50 dark:text-teal-100" role="status">
                 {{ session('ok') }}
             </div>
         @endif
-        @if ($errors->any())
+        @if ($errors->any() || session('password_reset_error_message'))
             <div class="rounded-md border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100" role="alert">
-                {{ $errors->first() }}
+                {{ session('password_reset_error_message') ?: $errors->first() }}
             </div>
         @endif
+        <div x-cloak x-show="clientError" class="rounded-md border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100" role="alert" x-text="clientError"></div>
 
         <section class="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111B27] sm:p-6" aria-labelledby="tambah-akun-heading">
             <h2 id="tambah-akun-heading" class="text-base font-bold text-slate-950 dark:text-white">Buat Akun Login Kepala Bagian / Pimpinan Unit Baru</h2>
@@ -113,14 +116,43 @@
                                     </form>
                                 </td>
                                 <td class="px-5 py-3.5">
-                                    <form method="POST" action="{{ route('admin.accounts.password.reset', $unit) }}" class="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
+                                    <form method="POST"
+                                          action="{{ route('admin.accounts.password.reset', $unit) }}"
+                                          x-data="{
+                                              pwd: '',
+                                              confirm: '',
+                                              rowErr: @js((int) session('password_reset_error_user_id') === (int) $unit->id ? (session('password_reset_error_message') ?: $errors->first()) : ''),
+                                              validateReset(e) {
+                                                  this.rowErr = '';
+                                                  if (this.pwd !== this.confirm) {
+                                                      e.preventDefault();
+                                                      this.rowErr = 'Konfirmasi kata sandi tidak cocok.';
+                                                      $dispatch('account-reset-error', this.rowErr);
+                                                      return;
+                                                  }
+                                                  if (this.pwd.length < 12) {
+                                                      e.preventDefault();
+                                                      this.rowErr = 'Kata sandi harus terdiri dari sedikitnya 12 karakter.';
+                                                      $dispatch('account-reset-error', this.rowErr);
+                                                      return;
+                                                  }
+                                                  $dispatch('account-reset-error', '');
+                                              }
+                                          }"
+                                          @submit="validateReset($event)"
+                                          class="space-y-1.5">
                                         @csrf
                                         @method('PUT')
-                                        <x-text-input type="password" name="password" required autocomplete="new-password" placeholder="Sandi baru (min. 12)" aria-label="Kata sandi baru untuk {{ $unit->name }}" class="text-xs" />
-                                        <x-text-input type="password" name="password_confirmation" required autocomplete="new-password" placeholder="Ulangi sandi baru" aria-label="Konfirmasi kata sandi baru untuk {{ $unit->name }}" class="text-xs" />
-                                        <button type="submit" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                                            Simpan Sandi
-                                        </button>
+                                        <input type="hidden" name="page" value="{{ request('page') }}">
+                                        <input type="hidden" name="q" value="{{ $search ?? '' }}">
+                                        <div class="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-center">
+                                            <x-text-input type="password" name="password" x-model="pwd" @input="rowErr = ''" required autocomplete="new-password" placeholder="Sandi baru (min. 12)" aria-label="Kata sandi baru untuk {{ $unit->name }}" class="text-xs" />
+                                            <x-text-input type="password" name="password_confirmation" x-model="confirm" @input="rowErr = ''" required autocomplete="new-password" placeholder="Ulangi sandi baru" aria-label="Konfirmasi kata sandi baru untuk {{ $unit->name }}" class="text-xs" />
+                                            <button type="submit" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                                Simpan Sandi
+                                            </button>
+                                        </div>
+                                        <p x-cloak x-show="rowErr" x-text="rowErr" role="alert" class="text-xs font-semibold text-rose-700 dark:text-rose-400"></p>
                                     </form>
                                 </td>
                             </tr>

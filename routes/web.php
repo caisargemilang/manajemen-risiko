@@ -12,9 +12,17 @@ use App\Http\Controllers\RiskController;
 use App\Http\Controllers\RiskUnitController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', fn () => auth()->check()
-    ? redirect()->route('dashboard')
-    : redirect()->route('login'));
+Route::get('/', function () {
+    session()->reflash();
+
+    return auth()->check()
+        ? redirect()->route('dashboard')
+        : redirect()->route('login');
+})->middleware('no.cache');
+
+Route::get('/notifications/poll', [NotificationController::class, 'poll'])
+    ->middleware('no.cache')
+    ->name('notifications.poll');
 
 Route::middleware(['auth', 'password.change', 'no.cache'])->group(function () {
     Route::get('/dashboard', [RiskController::class, 'dashboard'])->name('dashboard');
@@ -46,7 +54,6 @@ Route::middleware(['auth', 'password.change', 'no.cache'])->group(function () {
     // Sistem Notifikasi & Komunikasi Dua Arah Real-Time
     Route::prefix('notifications')->name('notifications.')->group(function () {
         Route::get('/', [NotificationController::class, 'index'])->name('index');
-        Route::get('/poll', [NotificationController::class, 'poll'])->name('poll');
         Route::post('/read-all', [NotificationController::class, 'markAllRead'])->name('read-all');
         Route::post('/{notification}/read', [NotificationController::class, 'markRead'])->name('read');
         Route::post('/direct-notice', [NotificationController::class, 'sendDirectNotice'])->middleware('admin')->name('direct-notice');

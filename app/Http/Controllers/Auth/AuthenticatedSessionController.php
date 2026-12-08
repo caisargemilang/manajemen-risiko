@@ -72,7 +72,7 @@ class AuthenticatedSessionController extends Controller
             config('session.domain')
         ));
 
-        return redirect('/')
+        return redirect()->route('login')
             ->with('status', 'Anda berhasil keluar dari sistem.')
             ->withHeaders([
                 'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',

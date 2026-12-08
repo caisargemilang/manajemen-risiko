@@ -455,9 +455,13 @@ class RiskController extends Controller
             || ($period->isOpen() && $period->canEditPlanning($user->risk_unit_id));
 
         if (! $canMonitor) {
-            return back()->withErrors([
+            return redirect()->route('risks.index', [
+                'period_year' => $period->year,
+                'view_tab' => 'monitoring',
+            ])->withErrors([
                 'period_lock' => 'Sesi pengisian Monitoring sedang terkunci atau melewati batas waktu. Ajukan pembukaan kunci (Request Unlock) kepada Admin.',
-            ]);
+            ])->with('error_context', 'monitoring')
+                ->with('error_risk_id', $risk->id);
         }
 
         $monValidator = Validator::make($request->all(), [
@@ -481,7 +485,11 @@ class RiskController extends Controller
                 $v->errors()->add('evidence_file', $mainErr);
             }
 
-            foreach ((array) $request->input('actions', []) as $idx => $_row) {
+            $actionIndexes = array_unique(array_merge(
+                array_keys((array) $request->input('actions', [])),
+                array_keys((array) $request->file('actions', []))
+            ));
+            foreach ($actionIndexes as $idx) {
                 $actErr = EvidenceUploadValidator::validateFromRequest($request, "actions.$idx.evidence_file");
                 if ($actErr !== null) {
                     $v->errors()->add("actions.$idx.evidence_file", $actErr);
@@ -489,7 +497,17 @@ class RiskController extends Controller
             }
         });
 
-        $validated = $monValidator->validate();
+        if ($monValidator->fails()) {
+            return redirect()->route('risks.index', [
+                'period_year' => $period->year,
+                'view_tab' => 'monitoring',
+            ])
+                ->withErrors($monValidator)
+                ->with('error_context', 'monitoring')
+                ->with('error_risk_id', $risk->id);
+        }
+
+        $validated = $monValidator->validated();
 
         $beforeSnapshot = $risk->toArray();
         $uploadedActionDocs = [];
@@ -1147,6 +1165,8 @@ class RiskController extends Controller
             ->filter()
             ->unique()
             ->all();
+
+        SystemNotification::where('risk_id', $risk->id)->delete();
 
         $risk->delete();
 

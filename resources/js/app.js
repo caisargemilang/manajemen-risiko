@@ -153,14 +153,35 @@ Alpine.data('notificationBell', (config = {}) => ({
     busyIds: [],
     pollUrl: config.pollUrl || '/notifications/poll',
     timer: null,
+    controller: null,
+    navigating: false,
     init() {
         if (!this.pollUrl) return;
+        const pausePolling = () => this.stopPolling();
+        window.addEventListener('beforeunload', pausePolling);
+        window.addEventListener('pagehide', pausePolling);
+        document.addEventListener('submit', (event) => {
+            if (!event.defaultPrevented) {
+                this.stopPolling();
+            }
+        });
+
         this.timer = window.setInterval(() => {
-            if (document.visibilityState === 'visible') {
+            if (!this.navigating && document.visibilityState === 'visible') {
                 this.refresh();
             }
-        }, 12000);
-        window.addEventListener('focus', () => this.refresh());
+        }, 20000);
+    },
+    stopPolling() {
+        this.navigating = true;
+        if (this.timer) {
+            window.clearInterval(this.timer);
+            this.timer = null;
+        }
+        if (this.controller) {
+            this.controller.abort();
+            this.controller = null;
+        }
     },
     emitCount() {
         window.dispatchEvent(new CustomEvent('notifications-updated', {
@@ -168,20 +189,31 @@ Alpine.data('notificationBell', (config = {}) => ({
         }));
     },
     async refresh() {
+        if (this.navigating) return;
         try {
+            if (this.controller) {
+                this.controller.abort();
+            }
+            this.controller = new AbortController();
             const res = await window.fetch(this.pollUrl, {
                 headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 credentials: 'same-origin',
+                signal: this.controller.signal,
             });
+            if (res.status === 401 || res.status === 419) {
+                this.stopPolling();
+                return;
+            }
             if (!res.ok) return;
             const payload = await res.json();
+            if (this.navigating) return;
             this.unreadCount = Number(payload.unread_count ?? 0);
             if (Array.isArray(payload.items)) {
                 this.items = payload.items;
             }
             this.emitCount();
         } catch (_) {
-            // Abaikan gangguan jaringan sementara saat polling latar.
+            // Abaikan pembatalan atau gangguan jaringan sementara saat polling latar.
         }
     },
     async markAsRead(item) {
@@ -253,7 +285,59 @@ Alpine.data('notificationBell', (config = {}) => ({
     },
 }));
 
+const validateEvidenceInputElement = (fileInput) => {
+    if (!(fileInput instanceof HTMLInputElement) || !fileInput.files || fileInput.files.length === 0) {
+        return '';
+    }
+    const file = fileInput.files[0];
+    const maxBytes = 5 * 1024 * 1024;
+    const allowed = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'];
+    const parts = String(file.name || '').split('.');
+    const ext = parts.length > 1 ? parts.pop().toLowerCase() : '';
+
+    if (!ext || !allowed.includes(ext)) {
+        return 'Berkas bukti dokumen harus berformat: pdf, doc, docx, xls, xlsx, jpg, jpeg, png. Ukuran maksimal 5 MB.';
+    }
+    if (file.size <= 0) {
+        return 'Berkas bukti dokumen kosong (0 byte). Unggah berkas yang berisi data valid.';
+    }
+    if (file.size > maxBytes) {
+        return 'Ukuran berkas bukti dokumen melebihi batas maksimal 5 MB. Format yang diterima: pdf, doc, docx, xls, xlsx, jpg, jpeg, png.';
+    }
+
+    return '';
+};
+
+Alpine.data('monitoringForm', (config = {}) => ({
+    errorMsg: config.initialError || '',
+    checkFile(event) {
+        const msg = validateEvidenceInputElement(event?.target);
+        this.errorMsg = msg;
+        if (msg) {
+            window.dispatchEvent(new CustomEvent('monitoring-client-error', { detail: msg }));
+        }
+    },
+    validateBeforeSubmit(event) {
+        const form = event?.target;
+        if (!(form instanceof HTMLFormElement)) return;
+        const fileInputs = Array.from(form.querySelectorAll('input[type="file"]'));
+        for (const input of fileInputs) {
+            const msg = validateEvidenceInputElement(input);
+            if (msg) {
+                event.preventDefault();
+                this.errorMsg = msg;
+                window.dispatchEvent(new CustomEvent('monitoring-client-error', { detail: msg }));
+                input.focus();
+                return;
+            }
+        }
+        this.errorMsg = '';
+        window.dispatchEvent(new CustomEvent('monitoring-client-error', { detail: '' }));
+    },
+}));
+
 Alpine.data('riskWizard', (config = {}) => ({
+    cleanDefaults: config.cleanDefaults || config.values || {},
     currentStep: config.initialStep || 1,
     furthestStep: config.editing ? 4 : Math.max(config.initialStep || 1, 1),
     showAllSteps: Boolean(config.readOnlyPlanning),
@@ -569,31 +653,83 @@ Alpine.data('riskWizard', (config = {}) => ({
 
     resetFeedback() {
         this.fieldErrors = {};
+        this.serverErrors = {};
         this.stepError = '';
         this.saving = false;
     },
 
-    checkEvidenceFile(fileInput) {
-        if (!(fileInput instanceof HTMLInputElement) || !fileInput.files || fileInput.files.length === 0) {
-            this.clearError('evidence_file');
-            return true;
-        }
-        const file = fileInput.files[0];
-        const maxBytes = 5 * 1024 * 1024;
-        const allowed = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'];
-        const parts = String(file.name || '').split('.');
-        const ext = parts.length > 1 ? parts.pop().toLowerCase() : '';
+    resetWizard() {
+        const d = this.cleanDefaults || {};
+        this.currentStep = 1;
+        this.furthestStep = this.editing ? 4 : 1;
+        this.showAllSteps = Boolean(this.readOnlyPlanning);
+        this.resetFeedback();
 
-        if (!ext || !allowed.includes(ext)) {
-            this.fieldErrors.evidence_file = 'Berkas bukti dokumen harus berformat: pdf, doc, docx, xls, xlsx, jpg, jpeg, png. Ukuran maksimal 5 MB.';
-            return false;
+        this.ssCode = d.ssCode || 'SS 01';
+        this.skCode = d.skCode || '';
+        this.selectedObjectiveId = String(d.riskObjectiveId ?? '');
+        this.objectiveName = d.objective ?? '';
+        this.objectiveCode = d.objectiveCode ?? '';
+        this.kpiIndicator = d.kpiIndicator ?? '';
+        this.kpiDirty = Boolean(d.kpiIndicator);
+        this.workProgram = d.workProgram ?? '';
+        this.eventText = d.event ?? '';
+        this.causeText = d.cause ?? '';
+        this.impactText = d.impactDesc ?? '';
+        this.sourceVal = d.source || 'Internal';
+        this.ownerVal = d.owner ?? '';
+        this.relatedUnitVal = d.relatedUnit || 'Internal Unit Sendiri';
+        this.raciR = d.raciR ?? '';
+        this.raciA = d.raciA ?? '';
+        this.raciC = d.raciC ?? '';
+        this.raciI = d.raciI ?? '';
+        this.categoryIdVal = String(d.riskCategoryId ?? '');
+        this.li = Number(d.li ?? 3);
+        this.ii = Number(d.ii ?? 3);
+        this.controlAvailability = d.controlAvailability || 'Ada (Formal)';
+        this.controlAdequacy = d.controlAdequacy || 'Memadai';
+        this.controlExecution = Number(d.controlExecution ?? 100);
+        this.lr = Number(d.lr ?? 3);
+        this.ir = Number(d.ir ?? 3);
+        this.option = d.option || 'Reducing';
+        this.actionSummary = d.action ?? '';
+        this.picVal = d.pic || '';
+        this.startDate = d.startDate || '';
+        this.dueDate = d.dueDate || '';
+        this.monitoringMedia = d.monitoringMedia || 'Rapat Evaluasi Triwulan & Laporan Unit';
+        this.monitoringFrequency = d.monitoringFrequency || 'Triwulan';
+        this.status = d.status || 'Belum Dilaksanakan';
+        this.lt = Number(d.lt ?? 2);
+        this.it = Number(d.it ?? 2);
+        this.actionItems = [{ id: null, description: '' }];
+
+        if (this.$root instanceof HTMLElement) {
+            const controlEl = this.$root.querySelector('[name="control"]');
+            if (controlEl instanceof HTMLTextAreaElement || controlEl instanceof HTMLInputElement) {
+                controlEl.value = '';
+            }
+            const fileEl = this.$root.querySelector('[name="evidence_file"]');
+            if (fileEl instanceof HTMLInputElement) {
+                fileEl.value = '';
+            }
+            const appByEl = this.$root.querySelector('[name="approved_by_name"]');
+            if (appByEl instanceof HTMLInputElement) {
+                appByEl.value = '';
+            }
+            const appAtEl = this.$root.querySelector('[name="approved_at"]');
+            if (appAtEl instanceof HTMLInputElement) {
+                appAtEl.value = '';
+            }
         }
-        if (file.size <= 0) {
-            this.fieldErrors.evidence_file = 'Berkas bukti dokumen kosong (0 byte). Unggah berkas yang berisi data valid.';
-            return false;
-        }
-        if (file.size > maxBytes) {
-            this.fieldErrors.evidence_file = 'Ukuran berkas bukti dokumen melebihi batas maksimal 5 MB. Format yang diterima: pdf, doc, docx, xls, xlsx, jpg, jpeg, png.';
+
+        this.syncSelectedSk(false);
+        this.syncAutoSkipResidual();
+    },
+
+    checkEvidenceFile(fileInput) {
+        const msg = validateEvidenceInputElement(fileInput);
+        if (msg) {
+            this.fieldErrors.evidence_file = msg;
             return false;
         }
         this.clearError('evidence_file');

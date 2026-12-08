@@ -18,7 +18,7 @@ return [
     |
     */
 
-    'driver' => env('SESSION_DRIVER', 'file'),
+    'driver' => env('VERCEL') ? 'database' : env('SESSION_DRIVER', 'file'),
 
     /*
     |--------------------------------------------------------------------------

@@ -63,10 +63,10 @@
                         {{ $isAdmin ? 'Otoritas Admin: Konsolidasi Seluruh Unit Kerja' : 'Unit Terkunci: ' . $unitDisplayName }}
                     </span>
                 </div>
-                <h1 class="mt-1.5 text-[clamp(1.4rem,2.3vw,2rem)] font-bold tracking-tight text-slate-950 dark:text-white">
+                <h1 class="mt-1 text-[clamp(1.25rem,2.1vw,1.95rem)] font-bold tracking-tight text-slate-950 dark:text-white">
                     Risk Register, Buku Unit &amp; Monitoring Evaluasi
                 </h1>
-                <p class="mt-1 text-sm text-slate-700 dark:text-slate-300">
+                <p class="mt-0.5 hidden text-sm text-slate-700 dark:text-slate-300 lg:block">
                     {{ $isAdmin ? 'Validasi Admin, pemantauan Buku Unit lintas unit kerja ITPLN, dan pelacakan presisi riwayat revisi.' : 'Ruang kerja Buku Unit khusus ' . $unitDisplayName . ' pada periode ' . $selectedPeriod->year . ' (terisolasi dari unit lain).' }}
                 </p>
             </div>
@@ -117,16 +117,18 @@
     </x-slot>
 
     <div x-data="{
-            mainTab: @js($activeViewTab),
-            formOpen: @js((bool) $editingRisk || $errors->any()),
+            mainTab: @js(session('error_context') === 'monitoring' ? 'monitoring' : $activeViewTab),
+            formOpen: @js((bool) $editingRisk || ($errors->any() && session('error_context') !== 'monitoring')),
+            monitoringClientError: '',
             deleteModal: { open: false, code: '', event: '', url: '' }
          }"
-         x-init="if (window.location.hash === '#form-risiko') { mainTab = 'register'; formOpen = true; }"
-         @hashchange.window="if (window.location.hash === '#form-risiko') { mainTab = 'register'; formOpen = true; }"
+         x-init="if (window.location.hash === '#form-risiko') { mainTab = 'register'; formOpen = true; $nextTick(() => document.getElementById('form-risiko')?.scrollIntoView({ behavior: 'auto', block: 'start' })); }"
+         @hashchange.window="if (window.location.hash === '#form-risiko') { mainTab = 'register'; formOpen = true; $nextTick(() => document.getElementById('form-risiko')?.scrollIntoView({ behavior: 'auto', block: 'start' })); }"
+         @monitoring-client-error.window="monitoringClientError = $event.detail"
          @pageshow.window="deleteModal.open = false"
          @pagehide.window="deleteModal.open = false"
          @keydown.escape.window="if (deleteModal.open) deleteModal.open = false"
-         class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+         class="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:space-y-5 sm:px-6 sm:py-5 lg:px-8">
 
         @if (session('ok'))
             <div x-data="riskToast" x-show="visible" x-cloak x-transition class="fixed right-4 top-20 z-50 max-w-md rounded-md border border-teal-400 bg-white px-4 py-3 text-sm font-semibold text-teal-950 shadow-lg dark:border-teal-600 dark:bg-slate-900 dark:text-teal-200 print:hidden" role="status" aria-live="polite">
@@ -142,6 +144,9 @@
                 Periksa kembali isian formulir: {{ $errors->first() }}
             </div>
         @endif
+        <div x-cloak x-show="monitoringClientError" class="rounded-md border border-rose-400 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-950 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100 print:hidden" role="alert">
+            Periksa kembali isian formulir: <span x-text="monitoringClientError"></span>
+        </div>
 
         {{-- Bagian B.3: Batasan Tanggung Jawab Pengisian untuk Admin --}}
         @if ($isAdmin)
@@ -252,8 +257,9 @@
                           enctype="multipart/form-data"
                           action="{{ $editingRisk ? route('risks.update', $editingRisk) : route('risks.store') }}"
                           @submit.prevent="submitRisk()"
+                          @open-fresh-risk-wizard.window="if (!editing) resetWizard()"
                           novalidate
-                          class="rounded-lg border border-slate-300 bg-white p-5 dark:border-slate-800 dark:bg-[#111B27] print:hidden sm:p-6"
+                          class="rounded-lg border border-slate-300 bg-white p-4 dark:border-slate-800 dark:bg-[#111B27] print:hidden sm:p-5"
                           x-data="riskWizard({
                               initialStep: @js($wizardStep),
                               readOnlyPlanning: @js(! $canEditPlanning),
@@ -263,6 +269,43 @@
                               serverErrors: @js($errors->getMessages()),
                               appetiteMatrix: @js(Risk::APPETITE_MATRIX),
                               matrixCodes: @js(Risk::MATRIX_CODES),
+                              cleanDefaults: {
+                                  ssCode: @js($defaultObjective->ss_code ?? 'SS 01'),
+                                  skCode: @js($defaultObjective->sk_code ?? ($defaultObjective->code ?? 'SS01-SK01')),
+                                  riskObjectiveId: @js($defaultObjective->id ?? ''),
+                                  objective: @js($defaultObjective->name ?? ''),
+                                  objectiveCode: @js($defaultObjective->sk_code ?? 'SS01-SK01'),
+                                  kpiIndicator: '',
+                                  workProgram: '',
+                                  event: '',
+                                  cause: '',
+                                  impactDesc: '',
+                                  source: 'Internal',
+                                  owner: @js($defaultOwnerTitle),
+                                  relatedUnit: 'Internal Unit Sendiri',
+                                  raciR: @js($unitPositions[1] ?? $defaultOwnerTitle),
+                                  raciA: @js($defaultOwnerTitle),
+                                  raciC: 'Unit Kerja Terkait / Admin',
+                                  raciI: 'Pimpinan Institusi / Rektorat',
+                                  riskCategoryId: @js($categories->first()->id ?? ''),
+                                  li: 3,
+                                  ii: 3,
+                                  controlAvailability: 'Ada (Formal)',
+                                  controlAdequacy: 'Memadai',
+                                  controlExecution: 100,
+                                  lr: 3,
+                                  ir: 3,
+                                  option: 'Reducing',
+                                  action: '',
+                                  pic: @js($unitPositions[0] ?? $defaultOwnerTitle),
+                                  startDate: @js($selectedPeriod->year . '-01-15'),
+                                  dueDate: @js($selectedPeriod->year . '-12-15'),
+                                  monitoringMedia: 'Rapat Evaluasi Triwulan & Laporan Unit',
+                                  monitoringFrequency: 'Triwulan',
+                                  status: @js(Risk::STATUS_NOT_STARTED),
+                                  lt: 2,
+                                  it: 2,
+                              },
                               values: {
                                   ssCode: @js(old('ss_code', $editingRisk->ss_code ?? ($defaultObjective->ss_code ?? 'SS 01'))),
                                   skCode: @js(old('sk_code', $editingRisk->sk_code ?? ($defaultObjective->sk_code ?? ($defaultObjective->code ?? 'SS01-SK01')))),
@@ -341,24 +384,29 @@
                                         Batalkan
                                     </a>
                                 @else
-                                    <button type="button" @click="resetFeedback(); formOpen = false" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200">
+                                    <button type="button" @click="resetWizard(); formOpen = false" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200">
                                         Batalkan
                                     </button>
                                 @endif
                             </div>
                         </div>
 
-                        <div class="mt-4 grid gap-3 rounded-md border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 lg:grid-cols-2">
-                            <p>
-                                <strong class="text-slate-900 dark:text-white">Acuan Renstra &amp; Program Kerja RKA:</strong> Risiko diidentifikasi dari <strong>Sasaran Strategis (SS)</strong>, <strong>Sasaran Kinerja (SK)</strong>, dan <strong>Program Kerja RKA</strong> pada proses bisnis (Probis) unit. Pengisian dilakukan per 1 Program Kerja RKA secara bertahap agar fokus dan terukur.
-                            </p>
-                            <p>
-                                <strong class="text-slate-900 dark:text-white">Transisi 2026 ke 2027:</strong> Pada periode <strong>2026</strong>, Indikator (2C) dan Program Kerja RKA (2D) diisi manual oleh unit. Mulai <strong>2027</strong>, sistem diarahkan terintegrasi otomatis dengan alur RKA &rarr; Laporan Triwulan &rarr; Manajemen Risiko.
-                            </p>
-                        </div>
+                        <details class="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                            <summary class="font-semibold text-slate-900 dark:text-white">
+                                Panduan Acuan Renstra (SS/SK), Program Kerja RKA &amp; Transisi 2026 ke 2027
+                            </summary>
+                            <div class="mt-2 grid gap-2.5 lg:grid-cols-2">
+                                <p>
+                                    <strong class="text-slate-900 dark:text-white">Acuan Renstra &amp; Program Kerja RKA:</strong> Risiko diidentifikasi dari <strong>Sasaran Strategis (SS)</strong>, <strong>Sasaran Kinerja (SK)</strong>, dan <strong>Program Kerja RKA</strong> pada proses bisnis (Probis) unit. Pengisian dilakukan per 1 Program Kerja RKA secara bertahap agar fokus dan terukur.
+                                </p>
+                                <p>
+                                    <strong class="text-slate-900 dark:text-white">Transisi 2026 ke 2027:</strong> Pada periode <strong>2026</strong>, Indikator (2C) dan Program Kerja RKA (2D) diisi manual oleh unit. Mulai <strong>2027</strong>, sistem diarahkan terintegrasi otomatis dengan alur RKA &rarr; Laporan Triwulan &rarr; Manajemen Risiko.
+                                </p>
+                            </div>
+                        </details>
 
                         {{-- 4 TAB TAHAP PERENCANAAN --}}
-                        <div x-show="!showAllSteps" class="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                        <div x-show="!showAllSteps" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                             @foreach ([
                                 [1, 'RR-1 (Tahap 1)', 'Identifikasi, SS/SK & RACI'],
                                 [2, 'RR-2 (Tahap 2 & 3)', 'Inherent, Kontrol & Residual'],
@@ -1122,7 +1170,7 @@
                     </div>
                     @if (! $isAdmin && $canEditPlanning)
                         <button type="button"
-                                @click="formOpen = true; $nextTick(() => document.getElementById('form-risiko')?.scrollIntoView({ behavior: 'smooth' }))"
+                                @click="if (!formOpen) { $dispatch('open-fresh-risk-wizard'); } formOpen = true; $nextTick(() => document.getElementById('form-risiko')?.scrollIntoView({ behavior: 'auto', block: 'start' }))"
                                 class="inline-flex min-h-[2.75rem] shrink-0 items-center justify-center gap-1.5 rounded-md bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 print:hidden">
                             <span>+ Tambah Risk Baru</span>
                         </button>
@@ -1506,8 +1554,16 @@
                             </span>
                         </div>
 
-                        <form method="POST" action="{{ route('risks.monitoring.update', $r) }}" enctype="multipart/form-data" class="mt-3 space-y-4">
+                        <form method="POST"
+                              action="{{ route('risks.monitoring.update', $r) }}"
+                              enctype="multipart/form-data"
+                              x-data="monitoringForm({ initialError: @js((int) session('error_risk_id') === (int) $r->id && $errors->any() ? $errors->first() : '') })"
+                              @submit="validateBeforeSubmit($event)"
+                              class="mt-3 space-y-4">
                             @csrf
+                            <div x-cloak x-show="errorMsg" role="alert" class="rounded-md border border-rose-400 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-950 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100">
+                                Periksa kembali isian formulir: <span x-text="errorMsg"></span>
+                            </div>
                             <div class="overflow-x-auto">
                                 <table class="w-full min-w-[62rem] border-collapse text-xs">
                                     <thead>
@@ -1588,7 +1644,7 @@
                                                         <span class="mb-1 block text-[11px] text-slate-500">Belum ada berkas</span>
                                                     @endif
                                                     @if ($editableMon)
-                                                        <input type="file" name="actions[{{ $aIdx }}][evidence_file]" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" aria-label="Unggah bukti tindakan {{ $aIdx + 1 }}" class="block w-full text-[10px] text-slate-700 dark:text-slate-300">
+                                                        <input type="file" name="actions[{{ $aIdx }}][evidence_file]" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" @change="checkFile($event)" aria-label="Unggah bukti tindakan {{ $aIdx + 1 }}" class="block w-full text-[10px] text-slate-700 dark:text-slate-300">
                                                         <p class="mt-1 text-[10px] text-slate-600 dark:text-slate-400">PDF/DOC/XLS/JPG/PNG · Maks. 5 MB</p>
                                                     @endif
                                                 </td>
@@ -1628,7 +1684,7 @@
                                         </div>
                                     @endif
                                     @if ($editableMon)
-                                        <input type="file" name="evidence_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" class="mt-1 block w-full text-[11px] text-slate-700 dark:text-slate-300">
+                                        <input type="file" name="evidence_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" @change="checkFile($event)" class="mt-1 block w-full text-[11px] text-slate-700 dark:text-slate-300">
                                         <p class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Format: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG · Ukuran maksimal 5 MB.</p>
                                     @endif
                                 </div>
