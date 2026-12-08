@@ -221,7 +221,8 @@ class RiskWorkflowTest extends TestCase
         $this->actingAs($unit)
             ->get(route('risks.index'))
             ->assertOk()
-            ->assertSee('riskWizard({', false)
+            ->assertSee("riskWizard('risk-wizard-config')", false)
+            ->assertSee('id="risk-wizard-config"', false)
             ->assertSee('1. Unit Kerja')
             ->assertSee('Skor Risk After Mitigation')
             ->assertSee('+ Tambah Tindakan')
@@ -234,7 +235,7 @@ class RiskWorkflowTest extends TestCase
 
         $this->get(route('risks.index'))
             ->assertOk()
-            ->assertSee('initialStep: 2', false)
+            ->assertSee('"initialStep":2', false)
             ->assertSee('Likelihood residual tidak boleh lebih besar dari likelihood inherent.');
     }
 

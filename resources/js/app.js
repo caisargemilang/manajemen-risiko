@@ -336,7 +336,25 @@ Alpine.data('monitoringForm', (config = {}) => ({
     },
 }));
 
-Alpine.data('riskWizard', (config = {}) => ({
+const parseRiskWizardConfig = (configOrId) => {
+    if (typeof configOrId === 'string') {
+        const el = document.getElementById(configOrId);
+        if (el && el.textContent) {
+            try {
+                return JSON.parse(el.textContent) || {};
+            } catch (_) {
+                return {};
+            }
+        }
+        return {};
+    }
+    return configOrId && typeof configOrId === 'object' ? configOrId : {};
+};
+
+Alpine.data('riskWizard', (configOrId = {}) => {
+    const config = parseRiskWizardConfig(configOrId);
+
+    return {
     cleanDefaults: config.cleanDefaults || config.values || {},
     currentStep: config.initialStep || 1,
     furthestStep: config.editing ? 4 : Math.max(config.initialStep || 1, 1),
@@ -374,6 +392,7 @@ Alpine.data('riskWizard', (config = {}) => ({
     controlAvailability: config.values?.controlAvailability || 'Ada (Formal)',
     controlAdequacy: config.values?.controlAdequacy || 'Memadai',
     controlExecution: Number(config.values?.controlExecution ?? 100),
+    controlText: config.values?.control ?? '',
     lr: Number(config.values?.lr ?? 3),
     ir: Number(config.values?.ir ?? 3),
     option: config.values?.option || 'Reducing',
@@ -386,9 +405,11 @@ Alpine.data('riskWizard', (config = {}) => ({
     status: config.values?.status || 'Belum Dilaksanakan',
     lt: Number(config.values?.lt ?? 2),
     it: Number(config.values?.it ?? 2),
+    approvedByName: config.values?.approvedByName ?? '',
+    approvedAt: config.values?.approvedAt ?? '',
 
     actionItems: (config.values?.actionItems && config.values.actionItems.length)
-        ? config.values.actionItems
+        ? config.values.actionItems.map((item) => ({ id: item?.id ?? null, description: item?.description ?? '' }))
         : [{ id: null, description: '' }],
 
     serverErrors: config.serverErrors || {},
@@ -401,7 +422,14 @@ Alpine.data('riskWizard', (config = {}) => ({
     init() {
         window.addEventListener('pageshow', () => {
             this.saving = false;
+            if (this.editing) {
+                this.$nextTick(() => this.syncDomFromState());
+            }
         });
+
+        if (this.$root instanceof HTMLElement) {
+            this.$root.querySelectorAll('[data-ssr-sk]').forEach((opt) => opt.remove());
+        }
 
         if (!this.ssCode && this.objectivesCatalog.length > 0) {
             this.ssCode = this.objectivesCatalog[0].ss_code || 'SS 01';
@@ -412,6 +440,7 @@ Alpine.data('riskWizard', (config = {}) => ({
         }
         this.syncSelectedSk(false);
         this.syncAutoSkipResidual();
+        this.$nextTick(() => this.syncDomFromState());
 
         this.$watch('li', () => this.syncAutoSkipResidual());
         this.$watch('ii', () => this.syncAutoSkipResidual());
@@ -420,6 +449,38 @@ Alpine.data('riskWizard', (config = {}) => ({
         });
         this.$watch('showAllSteps', () => {
             this.$nextTick(() => ScrollTrigger.refresh());
+        });
+    },
+
+    syncDomFromState() {
+        if (!(this.$root instanceof HTMLElement)) return;
+        const bindings = [
+            ['#f_ss_code', this.ssCode],
+            ['#f_sk_code', this.skCode],
+            ['#f_risk_category_id', this.categoryIdVal],
+            ['#f_source', this.sourceVal],
+            ['#f_related_unit', this.relatedUnitVal],
+            ['#f_li', String(this.li)],
+            ['#f_ii', String(this.ii)],
+            ['#f_control_availability', this.controlAvailability],
+            ['#f_control_adequacy', this.controlAdequacy],
+            ['#f_lr', String(this.lr)],
+            ['#f_ir', String(this.ir)],
+            ['#f_option', this.option],
+            ['#f_pic', this.picVal],
+            ['#f_status', this.status],
+            ['#f_monitoring_frequency', this.monitoringFrequency],
+            ['#f_lt', String(this.lt)],
+            ['#f_it', String(this.it)],
+        ];
+        bindings.forEach(([sel, val]) => {
+            const el = this.$root.querySelector(sel);
+            if (el instanceof HTMLSelectElement && val !== undefined && val !== null) {
+                const target = String(val);
+                if (Array.from(el.options).some((opt) => opt.value === target)) {
+                    el.value = target;
+                }
+            }
         });
     },
 
@@ -444,7 +505,7 @@ Alpine.data('riskWizard', (config = {}) => ({
             || this.objectivesCatalog.find((o) => String(o.id) === String(this.selectedObjectiveId));
         if (!found) {
             this.objectiveCode = this.skCode;
-            this.objectiveName = this.ssCatalog[this.ssCode] || '';
+            this.objectiveName = this.objectiveName || this.ssCatalog[this.ssCode] || '';
             this.kpiHint = '';
             return;
         }
@@ -689,6 +750,7 @@ Alpine.data('riskWizard', (config = {}) => ({
         this.controlAvailability = d.controlAvailability || 'Ada (Formal)';
         this.controlAdequacy = d.controlAdequacy || 'Memadai';
         this.controlExecution = Number(d.controlExecution ?? 100);
+        this.controlText = d.control ?? '';
         this.lr = Number(d.lr ?? 3);
         this.ir = Number(d.ir ?? 3);
         this.option = d.option || 'Reducing';
@@ -701,29 +763,20 @@ Alpine.data('riskWizard', (config = {}) => ({
         this.status = d.status || 'Belum Dilaksanakan';
         this.lt = Number(d.lt ?? 2);
         this.it = Number(d.it ?? 2);
+        this.approvedByName = d.approvedByName ?? '';
+        this.approvedAt = d.approvedAt ?? '';
         this.actionItems = [{ id: null, description: '' }];
 
         if (this.$root instanceof HTMLElement) {
-            const controlEl = this.$root.querySelector('[name="control"]');
-            if (controlEl instanceof HTMLTextAreaElement || controlEl instanceof HTMLInputElement) {
-                controlEl.value = '';
-            }
             const fileEl = this.$root.querySelector('[name="evidence_file"]');
             if (fileEl instanceof HTMLInputElement) {
                 fileEl.value = '';
-            }
-            const appByEl = this.$root.querySelector('[name="approved_by_name"]');
-            if (appByEl instanceof HTMLInputElement) {
-                appByEl.value = '';
-            }
-            const appAtEl = this.$root.querySelector('[name="approved_at"]');
-            if (appAtEl instanceof HTMLInputElement) {
-                appAtEl.value = '';
             }
         }
 
         this.syncSelectedSk(false);
         this.syncAutoSkipResidual();
+        this.$nextTick(() => this.syncDomFromState());
     },
 
     checkEvidenceFile(fileInput) {
@@ -861,7 +914,8 @@ Alpine.data('riskWizard', (config = {}) => ({
         this.saving = true;
         this.$nextTick(() => this.$root.submit());
     },
-}));
+    };
+});
 
 Alpine.data('riskToast', () => ({
     visible: true,

@@ -46,12 +46,122 @@
     $hasActiveFilters = (bool) ($selectedUnit || $selectedOwnerUnit || $selectedCategory || $selectedReviewStatus || $selectedAppetite || $selectedMonitoring || $searchQuery || ($selectedCellL && $selectedCellI));
     $unitDisplayName = $lockedUnit?->name ?? auth()->user()->name;
     $defaultOwnerTitle = $lockedUnit?->head_title ?: ($unitPositions[0] ?? 'Kepala Bagian');
+
+    $wizardCleanDefaults = [
+        'ssCode' => $defaultObjective->ss_code ?? 'SS 01',
+        'skCode' => $defaultObjective->sk_code ?? ($defaultObjective->code ?? 'SS01-SK01'),
+        'riskObjectiveId' => (string) ($defaultObjective->id ?? ''),
+        'objective' => $defaultObjective->name ?? '',
+        'objectiveCode' => $defaultObjective->sk_code ?? 'SS01-SK01',
+        'kpiIndicator' => '',
+        'workProgram' => '',
+        'event' => '',
+        'cause' => '',
+        'impactDesc' => '',
+        'source' => 'Internal',
+        'owner' => $defaultOwnerTitle,
+        'relatedUnit' => 'Internal Unit Sendiri',
+        'raciR' => $unitPositions[1] ?? $defaultOwnerTitle,
+        'raciA' => $defaultOwnerTitle,
+        'raciC' => 'Unit Kerja Terkait / Admin',
+        'raciI' => 'Pimpinan Institusi / Rektorat',
+        'riskCategoryId' => (string) ($categories->first()->id ?? ''),
+        'li' => 3,
+        'ii' => 3,
+        'controlAvailability' => 'Ada (Formal)',
+        'controlAdequacy' => 'Memadai',
+        'controlExecution' => 100,
+        'control' => '',
+        'lr' => 3,
+        'ir' => 3,
+        'option' => 'Reducing',
+        'action' => '',
+        'pic' => $unitPositions[0] ?? $defaultOwnerTitle,
+        'startDate' => $selectedPeriod->year . '-01-15',
+        'dueDate' => $selectedPeriod->year . '-12-15',
+        'monitoringMedia' => 'Rapat Evaluasi Triwulan & Laporan Unit',
+        'monitoringFrequency' => 'Triwulan',
+        'status' => Risk::STATUS_NOT_STARTED,
+        'lt' => 2,
+        'it' => 2,
+        'approvedByName' => '',
+        'approvedAt' => '',
+    ];
+
+    $wizardValues = [
+        'ssCode' => (string) old('ss_code', $editingRisk->ss_code ?? $wizardCleanDefaults['ssCode']),
+        'skCode' => (string) old('sk_code', $editingRisk->sk_code ?? ($editingRisk->objective_code ?? $wizardCleanDefaults['skCode'])),
+        'riskObjectiveId' => (string) old('risk_objective_id', $editingRisk->risk_objective_id ?? $wizardCleanDefaults['riskObjectiveId']),
+        'objective' => (string) old('objective', $editingRisk->objective ?? $wizardCleanDefaults['objective']),
+        'objectiveCode' => (string) old('objective_code', $editingRisk->objective_code ?? $wizardCleanDefaults['objectiveCode']),
+        'kpiIndicator' => (string) old('kpi_indicator', $editingRisk->kpi_indicator ?? ''),
+        'workProgram' => (string) old('work_program', $editingRisk->work_program ?? ''),
+        'event' => (string) old('event', $editingRisk->event ?? ''),
+        'cause' => (string) old('cause', $editingRisk->cause ?? ''),
+        'impactDesc' => (string) old('impact_desc', $editingRisk->impact_desc ?? ''),
+        'source' => (string) old('source', $editingRisk->source ?? 'Internal'),
+        'owner' => (string) old('owner', $editingRisk->owner ?? $defaultOwnerTitle),
+        'relatedUnit' => (string) old('related_unit', $editingRisk->related_unit ?? 'Internal Unit Sendiri'),
+        'raciR' => (string) old('raci_r', $editingRisk->raci_r ?? ($unitPositions[1] ?? $defaultOwnerTitle)),
+        'raciA' => (string) old('raci_a', $editingRisk->raci_a ?? $defaultOwnerTitle),
+        'raciC' => (string) old('raci_c', $editingRisk->raci_c ?? 'Unit Kerja Terkait / Admin'),
+        'raciI' => (string) old('raci_i', $editingRisk->raci_i ?? 'Pimpinan Institusi / Rektorat'),
+        'riskCategoryId' => (string) old('risk_category_id', $editingRisk->risk_category_id ?? ($categories->first()->id ?? '')),
+        'li' => (int) old('li', $editingRisk->li ?? 3),
+        'ii' => (int) old('ii', $editingRisk->ii ?? 3),
+        'controlAvailability' => (string) old('control_availability', $editingRisk->control_availability ?? 'Ada (Formal)'),
+        'controlAdequacy' => (string) old('control_adequacy', $editingRisk->control_adequacy ?? 'Memadai'),
+        'controlExecution' => (int) old('control_execution', $editingRisk->control_execution ?? 100),
+        'control' => (string) old('control', $editingRisk->control ?? ''),
+        'lr' => (int) old('lr', $editingRisk->lr ?? 3),
+        'ir' => (int) old('ir', $editingRisk->ir ?? 3),
+        'option' => (string) old('option', Risk::normalizeOption($editingRisk->option ?? 'Reducing')),
+        'action' => (string) old('action', $editingRisk->action ?? ''),
+        'pic' => (string) old('pic', $editingRisk->pic ?? ($unitPositions[0] ?? $defaultOwnerTitle)),
+        'startDate' => (string) old('start_date', $editingRisk?->start_date?->format('Y-m-d') ?? ($selectedPeriod->year . '-01-15')),
+        'dueDate' => (string) old('due', $editingRisk?->due?->format('Y-m-d') ?? ($selectedPeriod->year . '-12-15')),
+        'monitoringMedia' => (string) old('monitoring_media', $editingRisk->monitoring_media ?? 'Rapat Evaluasi Triwulan & Laporan Unit'),
+        'monitoringFrequency' => (string) old('monitoring_frequency', $editingRisk->monitoring_frequency ?? 'Triwulan'),
+        'status' => (string) old('status', $editingRisk->status ?? Risk::STATUS_NOT_STARTED),
+        'lt' => (int) old('lt', $editingRisk?->lt ?? ($editingRisk?->target_likelihood ?? 2)),
+        'it' => (int) old('it', $editingRisk?->it ?? ($editingRisk?->target_impact ?? 2)),
+        'approvedByName' => (string) old('approved_by_name', $editingRisk->approved_by_name ?? ''),
+        'approvedAt' => (string) old('approved_at', $editingRisk?->approved_at?->format('Y-m-d') ?? ''),
+        'actionItems' => $initialActionItems,
+    ];
+
+    $initialSkObjectives = $objectives->filter(fn ($o) => ($o->ss_code ?: 'SS 01') === $wizardValues['ssCode'])->values();
+    if ($initialSkObjectives->isEmpty()) {
+        $initialSkObjectives = $objectives;
+    }
+
+    $staticRelatedUnits = [
+        'Internal Unit Sendiri',
+        'Lintas Seluruh Fakultas & Akademik',
+        'Mitra Eksternal / Regulator / PLN Group',
+    ];
+    $knownRelatedUnits = array_merge($staticRelatedUnits, $riskUnits->pluck('name')->all());
+
+    $wizardConfig = [
+        'initialStep' => $wizardStep,
+        'readOnlyPlanning' => ! $canEditPlanning,
+        'editing' => (bool) $editingRisk,
+        'objectivesCatalog' => $objectivesJs,
+        'ssCatalog' => RiskObjective::SS_CATALOG,
+        'serverErrors' => $errors->getMessages(),
+        'appetiteMatrix' => Risk::APPETITE_MATRIX,
+        'matrixCodes' => Risk::MATRIX_CODES,
+        'cleanDefaults' => $wizardCleanDefaults,
+        'values' => $wizardValues,
+    ];
+
+    $wizardInitiallyOpen = (bool) $editingRisk || ($errors->any() && session('error_context') !== 'monitoring');
 @endphp
 <x-app-layout>
     <x-slot name="header">
-        <div data-corp-masthead class="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-                <div class="flex flex-wrap items-center gap-2">
+        <div data-corp-masthead class="flex flex-wrap items-center justify-between gap-2 lg:flex-row lg:items-end lg:gap-4">
+            <div class="min-w-0">
+                <div class="hidden flex-wrap items-center gap-2 lg:flex">
                     <span class="font-mono text-xs font-bold uppercase tracking-wider text-[#0F766E] dark:text-teal-400">
                         Periode {{ $selectedPeriod->year }} · ISO 31000 · SK-6/DKU.MBU/10/2023
                     </span>
@@ -63,7 +173,7 @@
                         {{ $isAdmin ? 'Otoritas Admin: Konsolidasi Seluruh Unit Kerja' : 'Unit Terkunci: ' . $unitDisplayName }}
                     </span>
                 </div>
-                <h1 class="mt-1 text-[clamp(1.25rem,2.1vw,1.95rem)] font-bold tracking-tight text-slate-950 dark:text-white">
+                <h1 class="text-base font-bold leading-tight tracking-tight text-slate-950 dark:text-white sm:text-lg lg:mt-1 lg:text-[clamp(1.4rem,2.1vw,1.95rem)]">
                     Risk Register, Buku Unit &amp; Monitoring Evaluasi
                 </h1>
                 <p class="mt-0.5 hidden text-sm text-slate-700 dark:text-slate-300 lg:block">
@@ -86,39 +196,58 @@
                     </select>
                 </form>
 
-                @if ($isAdmin)
-                    <a href="{{ route('admin.audit-trail.index') }}"
-                       class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
-                        Audit Trail
+                {{-- Menu Ekspor & Cetak ringkas pada layar < 1024px (845px) agar form wizard tampil di atas lipatan --}}
+                <details class="relative lg:hidden">
+                    <summary class="inline-flex min-h-[2.75rem] list-none items-center gap-1.5 rounded-md bg-[#0B2D48] px-3 py-2 text-xs font-semibold text-white hover:bg-[#082136] dark:bg-teal-700 dark:hover:bg-teal-600">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                        <span>Ekspor / PDF</span>
+                    </summary>
+                    <div class="absolute right-0 z-30 mt-1.5 w-52 space-y-1 rounded-lg border border-slate-300 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-[#0F1824]">
+                        @if ($isAdmin)
+                            <a href="{{ route('admin.audit-trail.index') }}" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800">Audit Trail</a>
+                        @endif
+                        <a href="{{ route('risks.export.excel', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800">Download Report {{ $selectedPeriod->year }} (.xlsx)</a>
+                        <a href="{{ route('risks.export', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800">Unduh CSV</a>
+                        <a href="{{ route('risks.pdf.download', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" download="report-risk-register-itpln-{{ $selectedPeriod->year }}.pdf" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-50 dark:text-rose-200 dark:hover:bg-rose-950/40">Unduh PDF (.pdf)</a>
+                        <a href="{{ route('risks.pdf', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" target="_blank" rel="noopener" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800">Cetak PDF</a>
+                    </div>
+                </details>
+
+                <div class="hidden flex-wrap items-center gap-2 lg:flex">
+                    @if ($isAdmin)
+                        <a href="{{ route('admin.audit-trail.index') }}"
+                           class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                            Audit Trail
+                        </a>
+                    @endif
+                    <a href="{{ route('risks.export.excel', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}"
+                       class="inline-flex min-h-[2.75rem] items-center gap-2 rounded-md bg-[#0B2D48] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#082136] dark:bg-teal-700 dark:hover:bg-teal-600">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                        <span>Download Report {{ $selectedPeriod->year }}</span>
                     </a>
-                @endif
-                <a href="{{ route('risks.export.excel', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}"
-                   class="inline-flex min-h-[2.75rem] items-center gap-2 rounded-md bg-[#0B2D48] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#082136] dark:bg-teal-700 dark:hover:bg-teal-600">
-                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-                    <span>Download Report {{ $selectedPeriod->year }}</span>
-                </a>
-                <a href="{{ route('risks.export', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}"
-                   class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
-                    <span>Unduh CSV</span>
-                </a>
-                <a href="{{ route('risks.pdf.download', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}"
-                   download="report-risk-register-itpln-{{ $selectedPeriod->year }}.pdf"
-                   class="inline-flex min-h-[2.75rem] items-center gap-1.5 rounded-md border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-900 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
-                    <svg class="h-4 w-4 text-rose-700 dark:text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-                    <span>Unduh PDF (.pdf)</span>
-                </a>
-                <a href="{{ route('risks.pdf', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" target="_blank" rel="noopener"
-                   class="inline-flex min-h-[2.75rem] items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
-                    <svg class="h-4 w-4 text-rose-700 dark:text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v6H6v-6Z"/></svg>
-                    <span>Cetak PDF</span>
-                </a>
+                    <a href="{{ route('risks.export', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}"
+                       class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
+                        <span>Unduh CSV</span>
+                    </a>
+                    <a href="{{ route('risks.pdf.download', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}"
+                       download="report-risk-register-itpln-{{ $selectedPeriod->year }}.pdf"
+                       class="inline-flex min-h-[2.75rem] items-center gap-1.5 rounded-md border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-900 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
+                        <svg class="h-4 w-4 text-rose-700 dark:text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                        <span>Unduh PDF (.pdf)</span>
+                    </a>
+                    <a href="{{ route('risks.pdf', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" target="_blank" rel="noopener"
+                       class="inline-flex min-h-[2.75rem] items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
+                        <svg class="h-4 w-4 text-rose-700 dark:text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v6H6v-6Z"/></svg>
+                        <span>Cetak PDF</span>
+                    </a>
+                </div>
             </div>
         </div>
     </x-slot>
 
     <div x-data="{
             mainTab: @js(session('error_context') === 'monitoring' ? 'monitoring' : $activeViewTab),
-            formOpen: @js((bool) $editingRisk || ($errors->any() && session('error_context') !== 'monitoring')),
+            formOpen: @js($wizardInitiallyOpen),
             monitoringClientError: '',
             deleteModal: { open: false, code: '', event: '', url: '' }
          }"
@@ -128,7 +257,7 @@
          @pageshow.window="deleteModal.open = false"
          @pagehide.window="deleteModal.open = false"
          @keydown.escape.window="if (deleteModal.open) deleteModal.open = false"
-         class="mx-auto max-w-7xl space-y-4 px-4 py-4 sm:space-y-5 sm:px-6 sm:py-5 lg:px-8">
+         class="mx-auto max-w-7xl space-y-3 px-4 py-2.5 sm:px-6 lg:space-y-5 lg:px-8 lg:py-5">
 
         @if (session('ok'))
             <div x-data="riskToast" x-show="visible" x-cloak x-transition class="fixed right-4 top-20 z-50 max-w-md rounded-md border border-teal-400 bg-white px-4 py-3 text-sm font-semibold text-teal-950 shadow-lg dark:border-teal-600 dark:bg-slate-900 dark:text-teal-200 print:hidden" role="status" aria-live="polite">
@@ -179,7 +308,7 @@
                     </div>
                     <div class="sm:col-span-2">
                         <label class="block text-xs font-semibold text-rose-950 dark:text-rose-100">Alasan Keterlambatan / Koreksi <span class="text-rose-700">*</span></label>
-                        <input name="reason" required maxlength="1500" placeholder="Jelaskan alasan pengajuan pembukaan kunci kepada Admin" class="mt-1 min-h-[2.75rem] w-full rounded-md border-rose-300 bg-white text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+                        <input type="text" name="reason" required maxlength="1500" placeholder="Jelaskan alasan pengajuan pembukaan kunci kepada Admin" class="mt-1 min-h-[2.75rem] w-full rounded-md border-rose-300 bg-white text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
                     </div>
                     <div class="flex items-end">
                         <button type="submit" class="inline-flex min-h-[2.75rem] w-full items-center justify-center rounded-md bg-[#0B2D48] px-4 py-2 text-xs font-semibold text-white hover:bg-[#082136] dark:bg-teal-700">
@@ -201,16 +330,16 @@
         @endif
 
         {{-- TAB NAVIGASI RUANG KERJA --}}
-        <div role="tablist" aria-label="Pilih modul kerja risiko" class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3 dark:border-slate-800 print:hidden">
+        <div role="tablist" aria-label="Pilih modul kerja risiko" class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-slate-800 print:hidden lg:gap-3 lg:pb-3">
             <div class="flex flex-wrap gap-2">
                 <button type="button" role="tab" :aria-selected="(mainTab === 'register').toString()" @click="mainTab = 'register'"
                         :class="mainTab === 'register' ? 'bg-[#0B2D48] text-white dark:bg-teal-700' : 'border border-slate-300 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'"
-                        class="inline-flex min-h-[2.75rem] items-center rounded-md px-4 py-2 text-xs font-semibold transition-colors">
+                        class="inline-flex min-h-[2.75rem] items-center rounded-md px-3 py-1.5 text-xs font-semibold transition-colors lg:px-4 lg:py-2">
                     I. Risk Register 1 &amp; 2 (Buku Unit)
                 </button>
                 <button type="button" role="tab" :aria-selected="(mainTab === 'monitoring').toString()" @click="mainTab = 'monitoring'"
                         :class="mainTab === 'monitoring' ? 'bg-[#0B2D48] text-white dark:bg-teal-700' : 'border border-slate-300 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'"
-                        class="inline-flex min-h-[2.75rem] items-center rounded-md px-4 py-2 text-xs font-semibold transition-colors">
+                        class="inline-flex min-h-[2.75rem] items-center rounded-md px-3 py-1.5 text-xs font-semibold transition-colors lg:px-4 lg:py-2">
                     II. Monitoring &amp; Evaluasi (Gantt 12 Bulan &amp; Evidence)
                 </button>
             </div>
@@ -247,104 +376,20 @@
         {{-- ===================================================================== --}}
         {{-- PANEL 1: FORMULIR PERENCANAAN (RR-1 & RR-2) + BUKU UNIT               --}}
         {{-- ===================================================================== --}}
-        <div x-show="mainTab === 'register'" class="space-y-6">
+        <div x-show="mainTab === 'register'" class="space-y-4 lg:space-y-6">
             @unless ($isAdmin)
                 @if ($canEditPlanning || $editingRisk || $selectedPeriod->active_phase === 'monitoring')
-                    <form id="form-risiko"
-                          x-show="formOpen"
-                          x-cloak
-                          method="POST"
-                          enctype="multipart/form-data"
-                          action="{{ $editingRisk ? route('risks.update', $editingRisk) : route('risks.store') }}"
-                          @submit.prevent="submitRisk()"
-                          @open-fresh-risk-wizard.window="if (!editing) resetWizard()"
-                          novalidate
-                          class="rounded-lg border border-slate-300 bg-white p-4 dark:border-slate-800 dark:bg-[#111B27] print:hidden sm:p-5"
-                          x-data="riskWizard({
-                              initialStep: @js($wizardStep),
-                              readOnlyPlanning: @js(! $canEditPlanning),
-                              editing: @js((bool) $editingRisk),
-                              objectivesCatalog: @js($objectivesJs),
-                              ssCatalog: @js(RiskObjective::SS_CATALOG),
-                              serverErrors: @js($errors->getMessages()),
-                              appetiteMatrix: @js(Risk::APPETITE_MATRIX),
-                              matrixCodes: @js(Risk::MATRIX_CODES),
-                              cleanDefaults: {
-                                  ssCode: @js($defaultObjective->ss_code ?? 'SS 01'),
-                                  skCode: @js($defaultObjective->sk_code ?? ($defaultObjective->code ?? 'SS01-SK01')),
-                                  riskObjectiveId: @js($defaultObjective->id ?? ''),
-                                  objective: @js($defaultObjective->name ?? ''),
-                                  objectiveCode: @js($defaultObjective->sk_code ?? 'SS01-SK01'),
-                                  kpiIndicator: '',
-                                  workProgram: '',
-                                  event: '',
-                                  cause: '',
-                                  impactDesc: '',
-                                  source: 'Internal',
-                                  owner: @js($defaultOwnerTitle),
-                                  relatedUnit: 'Internal Unit Sendiri',
-                                  raciR: @js($unitPositions[1] ?? $defaultOwnerTitle),
-                                  raciA: @js($defaultOwnerTitle),
-                                  raciC: 'Unit Kerja Terkait / Admin',
-                                  raciI: 'Pimpinan Institusi / Rektorat',
-                                  riskCategoryId: @js($categories->first()->id ?? ''),
-                                  li: 3,
-                                  ii: 3,
-                                  controlAvailability: 'Ada (Formal)',
-                                  controlAdequacy: 'Memadai',
-                                  controlExecution: 100,
-                                  lr: 3,
-                                  ir: 3,
-                                  option: 'Reducing',
-                                  action: '',
-                                  pic: @js($unitPositions[0] ?? $defaultOwnerTitle),
-                                  startDate: @js($selectedPeriod->year . '-01-15'),
-                                  dueDate: @js($selectedPeriod->year . '-12-15'),
-                                  monitoringMedia: 'Rapat Evaluasi Triwulan & Laporan Unit',
-                                  monitoringFrequency: 'Triwulan',
-                                  status: @js(Risk::STATUS_NOT_STARTED),
-                                  lt: 2,
-                                  it: 2,
-                              },
-                              values: {
-                                  ssCode: @js(old('ss_code', $editingRisk->ss_code ?? ($defaultObjective->ss_code ?? 'SS 01'))),
-                                  skCode: @js(old('sk_code', $editingRisk->sk_code ?? ($defaultObjective->sk_code ?? ($defaultObjective->code ?? 'SS01-SK01')))),
-                                  riskObjectiveId: @js(old('risk_objective_id', $editingRisk->risk_objective_id ?? ($defaultObjective->id ?? ''))),
-                                  objective: @js(old('objective', $editingRisk->objective ?? ($defaultObjective->name ?? ''))),
-                                  objectiveCode: @js(old('objective_code', $editingRisk->objective_code ?? ($defaultObjective->sk_code ?? 'SS01-SK01'))),
-                                  kpiIndicator: @js(old('kpi_indicator', $editingRisk->kpi_indicator ?? '')),
-                                  workProgram: @js(old('work_program', $editingRisk->work_program ?? '')),
-                                  event: @js(old('event', $editingRisk->event ?? '')),
-                                  cause: @js(old('cause', $editingRisk->cause ?? '')),
-                                  impactDesc: @js(old('impact_desc', $editingRisk->impact_desc ?? '')),
-                                  source: @js(old('source', $editingRisk->source ?? 'Internal')),
-                                  owner: @js(old('owner', $editingRisk->owner ?? $defaultOwnerTitle)),
-                                  relatedUnit: @js(old('related_unit', $editingRisk->related_unit ?? 'Internal Unit Sendiri')),
-                                  raciR: @js(old('raci_r', $editingRisk->raci_r ?? ($unitPositions[1] ?? $defaultOwnerTitle))),
-                                  raciA: @js(old('raci_a', $editingRisk->raci_a ?? $defaultOwnerTitle)),
-                                  raciC: @js(old('raci_c', $editingRisk->raci_c ?? 'Unit Kerja Terkait / Admin')),
-                                  raciI: @js(old('raci_i', $editingRisk->raci_i ?? 'Pimpinan Institusi / Rektorat')),
-                                  riskCategoryId: @js(old('risk_category_id', $editingRisk->risk_category_id ?? ($categories->first()->id ?? ''))),
-                                  li: @js((int) old('li', $editingRisk->li ?? 3)),
-                                  ii: @js((int) old('ii', $editingRisk->ii ?? 3)),
-                                  controlAvailability: @js(old('control_availability', $editingRisk->control_availability ?? 'Ada (Formal)')),
-                                  controlAdequacy: @js(old('control_adequacy', $editingRisk->control_adequacy ?? 'Memadai')),
-                                  controlExecution: @js((int) old('control_execution', $editingRisk->control_execution ?? 100)),
-                                  lr: @js((int) old('lr', $editingRisk->lr ?? 3)),
-                                  ir: @js((int) old('ir', $editingRisk->ir ?? 3)),
-                                  option: @js(old('option', Risk::normalizeOption($editingRisk->option ?? 'Reducing'))),
-                                  action: @js(old('action', $editingRisk->action ?? '')),
-                                  pic: @js(old('pic', $editingRisk->pic ?? ($unitPositions[0] ?? $defaultOwnerTitle))),
-                                  startDate: @js(old('start_date', $editingRisk?->start_date?->format('Y-m-d') ?? ($selectedPeriod->year . '-01-15'))),
-                                  dueDate: @js(old('due', $editingRisk?->due?->format('Y-m-d') ?? ($selectedPeriod->year . '-12-15'))),
-                                  monitoringMedia: @js(old('monitoring_media', $editingRisk->monitoring_media ?? 'Rapat Evaluasi Triwulan & Laporan Unit')),
-                                  monitoringFrequency: @js(old('monitoring_frequency', $editingRisk->monitoring_frequency ?? 'Triwulan')),
-                                  status: @js(old('status', $editingRisk->status ?? Risk::STATUS_NOT_STARTED)),
-                                  lt: @js((int) old('lt', $editingRisk?->target_likelihood ?? 2)),
-                                  it: @js((int) old('it', $editingRisk?->target_impact ?? 2)),
-                                  actionItems: @js($initialActionItems),
-                              },
-                          })">
+                    <div x-show="formOpen" @unless ($wizardInitiallyOpen) x-cloak @endunless class="print:hidden">
+                        <script type="application/json" id="risk-wizard-config">{!! json_encode($wizardConfig, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) !!}</script>
+                        <form id="form-risiko"
+                              method="POST"
+                              enctype="multipart/form-data"
+                              action="{{ $editingRisk ? route('risks.update', $editingRisk) : route('risks.store') }}"
+                              @submit.prevent="submitRisk()"
+                              @open-fresh-risk-wizard.window="if (!editing) resetWizard()"
+                              novalidate
+                              class="rounded-lg border border-slate-300 bg-white p-4 dark:border-slate-800 dark:bg-[#111B27] sm:p-5"
+                              x-data="riskWizard('risk-wizard-config')">
                         @csrf
                         @if ($editingRisk) @method('PUT') @endif
                         <input type="hidden" name="period_year" value="{{ $selectedPeriod->year }}">
@@ -485,7 +530,7 @@
                                                 <select id="f_ss_code" name="ss_code" x-model="ssCode" @change="onSsChange()" required
                                                         class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                     @foreach (RiskObjective::SS_CATALOG as $ssKey => $ssLabel)
-                                                        <option value="{{ $ssKey }}">{{ $ssKey }} - {{ \Illuminate\Support\Str::limit($ssLabel, 72) }}</option>
+                                                        <option value="{{ $ssKey }}" @selected($wizardValues['ssCode'] === $ssKey)>{{ $ssKey }} - {{ \Illuminate\Support\Str::limit($ssLabel, 72) }}</option>
                                                     @endforeach
                                                 </select>
                                                 <span x-cloak x-show="errorFor('ss_code')" x-text="errorFor('ss_code')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
@@ -497,13 +542,17 @@
                                                 </label>
                                                 <select id="f_sk_code" name="sk_code" x-model="skCode" @change="syncSelectedSk(true)" required
                                                         class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                                    @foreach ($initialSkObjectives as $skObj)
+                                                        @php $skObjCode = $skObj->sk_code ?: $skObj->code; @endphp
+                                                        <option data-ssr-sk value="{{ $skObjCode }}" @selected($wizardValues['skCode'] === $skObjCode)>{{ $skObjCode }} - {{ $skObj->name }}</option>
+                                                    @endforeach
                                                     <template x-for="opt in skOptions()" :key="opt.sk_code">
                                                         <option :value="opt.sk_code" :selected="opt.sk_code === skCode" x-text="opt.sk_code + ' - ' + opt.name"></option>
                                                     </template>
                                                 </select>
-                                                <input type="hidden" name="risk_objective_id" :value="selectedObjectiveId">
-                                                <input type="hidden" name="objective_code" :value="skCode">
-                                                <input type="hidden" name="objective" :value="objectiveName">
+                                                <input type="hidden" name="risk_objective_id" value="{{ $wizardValues['riskObjectiveId'] }}" :value="selectedObjectiveId">
+                                                <input type="hidden" name="objective_code" value="{{ $wizardValues['skCode'] }}" :value="skCode">
+                                                <input type="hidden" name="objective" value="{{ $wizardValues['objective'] }}" :value="objectiveName">
                                                 <span x-cloak x-show="errorFor('sk_code')" x-text="errorFor('sk_code')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                             </div>
 
@@ -516,7 +565,7 @@
                                                         Salin saran indikator dari SK
                                                     </button>
                                                 </div>
-                                                <input id="f_kpi_indicator" type="text" name="kpi_indicator" x-model="kpiIndicator" @input="kpiDirty = true; clearError('kpi_indicator')" required maxlength="255"
+                                                <input id="f_kpi_indicator" type="text" name="kpi_indicator" value="{{ $wizardValues['kpiIndicator'] }}" x-model="kpiIndicator" @input="kpiDirty = true; clearError('kpi_indicator')" required maxlength="255"
                                                        placeholder="Tuliskan indikator kinerja sasaran unit kerja secara spesifik"
                                                        class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                 <p x-show="kpiHint" class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Referensi SK: <span x-text="kpiHint"></span></p>
@@ -529,7 +578,7 @@
                                                 </label>
                                                 <textarea id="f_work_program" name="work_program" x-model="workProgram" rows="2" required maxlength="500" @input="clearError('work_program')"
                                                           placeholder="Tuliskan 1 nama Program Kerja RKA unit yang sedang diidentifikasi risikonya"
-                                                          class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"></textarea>
+                                                          class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">{{ $wizardValues['workProgram'] }}</textarea>
                                                 <p class="mt-1 text-xs font-semibold text-[#0F766E] dark:text-teal-300">Catatan: Program kerja disesuaikan dengan RKA.</p>
                                                 <span x-cloak x-show="errorFor('work_program')" x-text="errorFor('work_program')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                             </div>
@@ -541,7 +590,7 @@
                                             <label for="f_event" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
                                                 3. Peristiwa Risiko (Risk Event) <span class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
-                                            <textarea id="f_event" name="event" x-model="eventText" rows="2" required @input="clearError('event')" :aria-invalid="!!errorFor('event')" placeholder="Tuliskan kejadian ketidakpastian yang berpotensi menghambat pencapaian Program Kerja RKA" class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400"></textarea>
+                                            <textarea id="f_event" name="event" x-model="eventText" rows="2" required @input="clearError('event')" :aria-invalid="!!errorFor('event')" placeholder="Tuliskan kejadian ketidakpastian yang berpotensi menghambat pencapaian Program Kerja RKA" class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400">{{ $wizardValues['event'] }}</textarea>
                                             <span x-cloak x-show="errorFor('event')" x-text="errorFor('event')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                         </div>
 
@@ -552,7 +601,7 @@
                                             <select id="f_risk_category_id" name="risk_category_id" x-model="categoryIdVal" required @change="clearError('risk_category_id')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                 <option value="">Pilih Kategori Risiko (KR)</option>
                                                 @foreach ($categories as $cat)
-                                                    <option value="{{ $cat->id }}">{{ $cat->code }} - {{ $cat->name }}</option>
+                                                    <option value="{{ $cat->id }}" @selected((string) $wizardValues['riskCategoryId'] === (string) $cat->id)>{{ $cat->code }} - {{ $cat->name }}</option>
                                                 @endforeach
                                             </select>
                                             <span x-cloak x-show="errorFor('risk_category_id')" x-text="errorFor('risk_category_id')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
@@ -563,8 +612,8 @@
                                                 6. Sumber Risiko <span class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
                                             <select id="f_source" name="source" x-model="sourceVal" required @change="clearError('source')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-                                                <option value="Internal">Internal (Proses, SDM, Sistem, Sarpras Kampus)</option>
-                                                <option value="Eksternal">Eksternal (Regulasi, Mitra, Industri, Lingkungan)</option>
+                                                <option value="Internal" @selected($wizardValues['source'] === 'Internal')>Internal (Proses, SDM, Sistem, Sarpras Kampus)</option>
+                                                <option value="Eksternal" @selected($wizardValues['source'] === 'Eksternal')>Eksternal (Regulasi, Mitra, Industri, Lingkungan)</option>
                                             </select>
                                             <span x-cloak x-show="errorFor('source')" x-text="errorFor('source')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                         </div>
@@ -573,7 +622,7 @@
                                             <label for="f_cause" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
                                                 5. Penyebab Risiko (Risk Cause) <span class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
-                                            <textarea id="f_cause" name="cause" x-model="causeText" rows="2" required @input="clearError('cause')" :aria-invalid="!!errorFor('cause')" placeholder="Tuliskan akar penyebab pemicu terjadinya peristiwa risiko" class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400"></textarea>
+                                            <textarea id="f_cause" name="cause" x-model="causeText" rows="2" required @input="clearError('cause')" :aria-invalid="!!errorFor('cause')" placeholder="Tuliskan akar penyebab pemicu terjadinya peristiwa risiko" class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400">{{ $wizardValues['cause'] }}</textarea>
                                             <span x-cloak x-show="errorFor('cause')" x-text="errorFor('cause')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                         </div>
 
@@ -581,7 +630,7 @@
                                             <label for="f_impact_desc" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
                                                 7. Dampak / Konsekuensi (Risk Impact) <span class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
-                                            <textarea id="f_impact_desc" name="impact_desc" x-model="impactText" rows="2" required @input="clearError('impact_desc')" :aria-invalid="!!errorFor('impact_desc')" placeholder="Tuliskan dampak langsung pada kinerja layanan, keuangan, kepatuhan, atau reputasi" class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400"></textarea>
+                                            <textarea id="f_impact_desc" name="impact_desc" x-model="impactText" rows="2" required @input="clearError('impact_desc')" :aria-invalid="!!errorFor('impact_desc')" placeholder="Tuliskan dampak langsung pada kinerja layanan, keuangan, kepatuhan, atau reputasi" class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400">{{ $wizardValues['impactDesc'] }}</textarea>
                                             <span x-cloak x-show="errorFor('impact_desc')" x-text="errorFor('impact_desc')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                         </div>
                                     </div>
@@ -596,7 +645,7 @@
                                                 <label for="f_owner" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">
                                                     8A. Unit Pemilik Risiko (Jabatan Resmi 2026) <span class="text-rose-600 dark:text-rose-400">*</span>
                                                 </label>
-                                                <input id="f_owner" name="owner" list="owner-positions-list" x-model="ownerVal" required maxlength="255" @input="clearError('owner')"
+                                                <input id="f_owner" type="text" name="owner" value="{{ $wizardValues['owner'] }}" list="owner-positions-list" x-model="ownerVal" required maxlength="255" @input="clearError('owner')"
                                                        placeholder="Contoh: Kepala Bagian BPSR / Kepala Bagian BPK / Dekan FTEN"
                                                        class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                 <datalist id="owner-positions-list">
@@ -613,12 +662,15 @@
                                                 </label>
                                                 <select id="f_related_unit" name="related_unit" x-model="relatedUnitVal" required @change="clearError('related_unit')"
                                                         class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-                                                    <option value="Internal Unit Sendiri">Internal Unit Sendiri (Tidak Melibatkan Unit Lain)</option>
-                                                    <option value="Lintas Seluruh Fakultas & Akademik">Lintas Seluruh Fakultas &amp; Akademik</option>
-                                                    <option value="Mitra Eksternal / Regulator / PLN Group">Mitra Eksternal / Regulator / PLN Group</option>
+                                                    <option value="Internal Unit Sendiri" @selected($wizardValues['relatedUnit'] === 'Internal Unit Sendiri')>Internal Unit Sendiri (Tidak Melibatkan Unit Lain)</option>
+                                                    <option value="Lintas Seluruh Fakultas & Akademik" @selected($wizardValues['relatedUnit'] === 'Lintas Seluruh Fakultas & Akademik')>Lintas Seluruh Fakultas &amp; Akademik</option>
+                                                    <option value="Mitra Eksternal / Regulator / PLN Group" @selected($wizardValues['relatedUnit'] === 'Mitra Eksternal / Regulator / PLN Group')>Mitra Eksternal / Regulator / PLN Group</option>
                                                     @foreach ($riskUnits as $ru)
-                                                        <option value="{{ $ru->name }}">{{ $ru->code ? $ru->code . ' - ' : '' }}{{ $ru->name }}</option>
+                                                        <option value="{{ $ru->name }}" @selected($wizardValues['relatedUnit'] === $ru->name)>{{ $ru->code ? $ru->code . ' - ' : '' }}{{ $ru->name }}</option>
                                                     @endforeach
+                                                    @if ($wizardValues['relatedUnit'] !== '' && ! in_array($wizardValues['relatedUnit'], $knownRelatedUnits, true))
+                                                        <option value="{{ $wizardValues['relatedUnit'] }}" selected>{{ $wizardValues['relatedUnit'] }}</option>
+                                                    @endif
                                                 </select>
                                                 <span x-cloak x-show="errorFor('related_unit')" x-text="errorFor('related_unit')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                             </div>
@@ -634,19 +686,19 @@
                                         <div class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                                             <div>
                                                 <label for="f_raci_r" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">9A. Responsible (R) <span class="text-rose-600">*</span></label>
-                                                <input id="f_raci_r" name="raci_r" x-model="raciR" required maxlength="255" placeholder="Pelaksana langsung" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                                <input id="f_raci_r" type="text" name="raci_r" value="{{ $wizardValues['raciR'] }}" x-model="raciR" required maxlength="255" placeholder="Pelaksana langsung" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             </div>
                                             <div>
                                                 <label for="f_raci_a" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">9B. Accountable (A) <span class="text-rose-600">*</span></label>
-                                                <input id="f_raci_a" name="raci_a" x-model="raciA" required maxlength="255" placeholder="Penanggung jawab akhir" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                                <input id="f_raci_a" type="text" name="raci_a" value="{{ $wizardValues['raciA'] }}" x-model="raciA" required maxlength="255" placeholder="Penanggung jawab akhir" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             </div>
                                             <div>
                                                 <label for="f_raci_c" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">9C. Consulted (C) <span class="text-rose-600">*</span></label>
-                                                <input id="f_raci_c" name="raci_c" x-model="raciC" required maxlength="255" placeholder="Pihak dikonsultasikan" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                                <input id="f_raci_c" type="text" name="raci_c" value="{{ $wizardValues['raciC'] }}" x-model="raciC" required maxlength="255" placeholder="Pihak dikonsultasikan" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             </div>
                                             <div>
                                                 <label for="f_raci_i" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">9D. Informed (I) <span class="text-rose-600">*</span></label>
-                                                <input id="f_raci_i" name="raci_i" x-model="raciI" required maxlength="255" placeholder="Pihak diinformasikan" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                                <input id="f_raci_i" type="text" name="raci_i" value="{{ $wizardValues['raciI'] }}" x-model="raciI" required maxlength="255" placeholder="Pihak diinformasikan" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             </div>
                                         </div>
                                     </div>
@@ -678,7 +730,7 @@
                                                 <label for="f_li" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">10A. Likelihood Inherent (Skala 1-5) <span class="text-rose-600 dark:text-rose-400">*</span></label>
                                                 <select id="f_li" name="li" required x-model.number="li" @change="clearError('li')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                     @foreach (Risk::LIKELIHOOD as $n => $t)
-                                                        <option value="{{ $n }}">{{ $n }} - {{ $t }}</option>
+                                                        <option value="{{ $n }}" @selected((int) $wizardValues['li'] === (int) $n)>{{ $n }} - {{ $t }}</option>
                                                     @endforeach
                                                 </select>
                                             </div>
@@ -687,7 +739,7 @@
                                                 <label for="f_ii" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">10B. Impact Inherent (Skala 1-5) <span class="text-rose-600 dark:text-rose-400">*</span></label>
                                                 <select id="f_ii" name="ii" required x-model.number="ii" @change="clearError('ii')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                     @foreach (Risk::IMPACT as $n => $t)
-                                                        <option value="{{ $n }}">{{ $n }} - {{ $t }}</option>
+                                                        <option value="{{ $n }}" @selected((int) $wizardValues['ii'] === (int) $n)>{{ $n }} - {{ $t }}</option>
                                                     @endforeach
                                                 </select>
                                             </div>
@@ -716,7 +768,7 @@
                                                 <label for="f_control_availability" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">11A. Keberadaan Kontrol <span class="text-rose-600 dark:text-rose-400">*</span></label>
                                                 <select id="f_control_availability" name="control_availability" x-model="controlAvailability" @change="onControlAvailabilityChange()" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                     @foreach (Risk::CONTROL_AVAILABILITY as $avail)
-                                                        <option value="{{ $avail }}">{{ $avail }}</option>
+                                                        <option value="{{ $avail }}" @selected($wizardValues['controlAvailability'] === $avail)>{{ $avail }}</option>
                                                     @endforeach
                                                 </select>
                                             </div>
@@ -725,7 +777,7 @@
                                                 <label for="f_control_adequacy" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">11B. Kecukupan Kontrol <span class="text-rose-600 dark:text-rose-400">*</span></label>
                                                 <select id="f_control_adequacy" name="control_adequacy" x-model="controlAdequacy" @change="clearError('control_adequacy')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                     @foreach (Risk::CONTROL_ADEQUACY as $adeq)
-                                                        <option value="{{ $adeq }}">{{ $adeq }}</option>
+                                                        <option value="{{ $adeq }}" @selected($wizardValues['controlAdequacy'] === $adeq)>{{ $adeq }}</option>
                                                     @endforeach
                                                 </select>
                                             </div>
@@ -733,7 +785,7 @@
                                             <div>
                                                 <label for="f_control_execution" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">11C. Dijalankan (Skala %) <span class="text-rose-600 dark:text-rose-400">*</span></label>
                                                 <div class="mt-1 flex items-center gap-1.5">
-                                                    <input id="f_control_execution" type="number" min="0" max="100" name="control_execution" x-model.number="controlExecution" :readonly="controlAvailability === 'Tidak Ada'" required class="min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                                    <input id="f_control_execution" type="number" min="0" max="100" name="control_execution" value="{{ $wizardValues['controlExecution'] }}" x-model.number="controlExecution" :readonly="controlAvailability === 'Tidak Ada'" required class="min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                     <span class="font-mono text-xs font-bold text-slate-700 dark:text-slate-300">%</span>
                                                 </div>
                                                 <p class="mt-1 text-[11px] italic text-slate-600 dark:text-slate-300">*Tuliskan 0% bila belum dijalankan</p>
@@ -743,7 +795,7 @@
 
                                         <div class="mt-3">
                                             <label for="f_control" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">11D. Uraian Pengendalian / SOP yang Ada <span class="text-rose-600 dark:text-rose-400">*</span></label>
-                                            <textarea id="f_control" name="control" rows="2" required @input="clearError('control')" placeholder="Sebutkan nomor SOP, kebijakan pemeriksaan, atau tulis 'Belum tersedia kontrol' jika 0%" class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">{{ old('control', $editingRisk->control ?? '') }}</textarea>
+                                            <textarea id="f_control" name="control" x-model="controlText" rows="2" required @input="clearError('control')" placeholder="Sebutkan nomor SOP, kebijakan pemeriksaan, atau tulis 'Belum tersedia kontrol' jika 0%" class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">{{ $wizardValues['control'] }}</textarea>
                                             <span x-cloak x-show="errorFor('control')" x-text="errorFor('control')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                         </div>
                                     </div>
@@ -764,7 +816,7 @@
                                                 <label for="f_lr" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">12A. Likelihood Residual (1-5) <span class="text-rose-600 dark:text-rose-400">*</span></label>
                                                 <select id="f_lr" name="lr" :disabled="!requiresResidual()" x-model.number="lr" @change="clearError('lr')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                     @foreach (Risk::LIKELIHOOD as $n => $t)
-                                                        <option value="{{ $n }}">{{ $n }} - {{ $t }}</option>
+                                                        <option value="{{ $n }}" @selected((int) $wizardValues['lr'] === (int) $n)>{{ $n }} - {{ $t }}</option>
                                                     @endforeach
                                                 </select>
                                                 <span x-cloak x-show="errorFor('lr')" x-text="errorFor('lr')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
@@ -774,7 +826,7 @@
                                                 <label for="f_ir" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">12B. Impact Residual (1-5) <span class="text-rose-600 dark:text-rose-400">*</span></label>
                                                 <select id="f_ir" name="ir" :disabled="!requiresResidual()" x-model.number="ir" @change="clearError('ir')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                     @foreach (Risk::IMPACT as $n => $t)
-                                                        <option value="{{ $n }}">{{ $n }} - {{ $t }}</option>
+                                                        <option value="{{ $n }}" @selected((int) $wizardValues['ir'] === (int) $n)>{{ $n }} - {{ $t }}</option>
                                                     @endforeach
                                                 </select>
                                                 <span x-cloak x-show="errorFor('ir')" x-text="errorFor('ir')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
@@ -823,7 +875,7 @@
                                         </label>
                                         <select id="f_option" name="option" x-model="option" required @change="updateOption($event.target.value)" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             @foreach (Risk::TREATMENT_OPTIONS as $optKey => $optLabel)
-                                                <option value="{{ $optKey }}">{{ $optLabel }}</option>
+                                                <option value="{{ $optKey }}" @selected($wizardValues['option'] === $optKey)>{{ $optLabel }}</option>
                                             @endforeach
                                         </select>
                                     </div>
@@ -834,7 +886,7 @@
                                         </label>
                                         <textarea id="f_action_summary" name="action" x-model="actionSummary" rows="2" @input="clearError('action')"
                                                   placeholder="Jelaskan garis besar rencana perlakuan risiko (opsional bila seluruh rincian sudah dituliskan pada butir tindakan di bawah)"
-                                                  class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"></textarea>
+                                                  class="mt-1 w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">{{ $wizardValues['action'] }}</textarea>
                                     </div>
 
                                     <div class="rounded-md border border-slate-300 bg-white p-4 dark:border-slate-700 dark:bg-[#111B27]">
@@ -883,10 +935,10 @@
                                             <select id="f_pic" name="pic" x-model="picVal" :required="!isAcceptOption()" @change="clearError('pic')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                 <option value="">Pilih Jabatan PIC di Bawah Unit Kerja</option>
                                                 @foreach ($unitPositions as $pos)
-                                                    <option value="{{ $pos }}">{{ $pos }}</option>
+                                                    <option value="{{ $pos }}" @selected($wizardValues['pic'] === $pos)>{{ $pos }}</option>
                                                 @endforeach
-                                                @if ($editingRisk?->pic && ! in_array($editingRisk->pic, $unitPositions, true))
-                                                    <option value="{{ $editingRisk->pic }}">{{ $editingRisk->pic }}</option>
+                                                @if ($wizardValues['pic'] !== '' && ! in_array($wizardValues['pic'], $unitPositions, true))
+                                                    <option value="{{ $wizardValues['pic'] }}" selected>{{ $wizardValues['pic'] }}</option>
                                                 @endif
                                             </select>
                                             <span x-cloak x-show="errorFor('pic')" x-text="errorFor('pic')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
@@ -898,7 +950,7 @@
                                             </label>
                                             <select id="f_status" name="status" x-model="status" required class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                 @foreach (Risk::EXECUTION_STATUSES as $st)
-                                                    <option value="{{ $st }}">{{ $st }}</option>
+                                                    <option value="{{ $st }}" @selected($wizardValues['status'] === $st)>{{ $st }}</option>
                                                 @endforeach
                                             </select>
                                         </div>
@@ -907,7 +959,7 @@
                                             <label for="f_start_date" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
                                                 17A. Tanggal Mulai Pelaksanaan <span x-show="!isAcceptOption()" class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
-                                            <input id="f_start_date" type="date" name="start_date" x-model="startDate" :required="!isAcceptOption()" @change="clearError('start_date')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                            <input id="f_start_date" type="date" name="start_date" value="{{ $wizardValues['startDate'] }}" x-model="startDate" :required="!isAcceptOption()" @change="clearError('start_date')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             <p class="mt-1 font-mono text-[11px] text-slate-600 dark:text-slate-400">Format dd/mm/yyyy: <strong x-text="formatDateId(startDate)"></strong></p>
                                         </div>
 
@@ -915,7 +967,7 @@
                                             <label for="f_due" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
                                                 17B. Target Waktu Selesai <span x-show="!isAcceptOption()" class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
-                                            <input id="f_due" type="date" name="due" x-model="dueDate" :required="!isAcceptOption()" @change="clearError('due')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                            <input id="f_due" type="date" name="due" value="{{ $wizardValues['dueDate'] }}" x-model="dueDate" :required="!isAcceptOption()" @change="clearError('due')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             <p class="mt-1 font-mono text-[11px] text-slate-600 dark:text-slate-400">Format dd/mm/yyyy: <strong x-text="formatDateId(dueDate)"></strong></p>
                                             <span x-cloak x-show="errorFor('due')" x-text="errorFor('due')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                         </div>
@@ -924,7 +976,7 @@
                                             <label for="f_monitoring_media" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
                                                 18A. Media Pemantauan <span class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
-                                            <input id="f_monitoring_media" type="text" name="monitoring_media" x-model="monitoringMedia" required maxlength="255" @input="clearError('monitoring_media')" placeholder="Contoh: Rapat Evaluasi, Log Sistem, Laporan Triwulan" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                            <input id="f_monitoring_media" type="text" name="monitoring_media" value="{{ $wizardValues['monitoringMedia'] }}" x-model="monitoringMedia" required maxlength="255" @input="clearError('monitoring_media')" placeholder="Contoh: Rapat Evaluasi, Log Sistem, Laporan Triwulan" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             <span x-cloak x-show="errorFor('monitoring_media')" x-text="errorFor('monitoring_media')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                         </div>
 
@@ -934,7 +986,7 @@
                                             </label>
                                             <select id="f_monitoring_frequency" name="monitoring_frequency" x-model="monitoringFrequency" required class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                 @foreach (Risk::MONITORING_FREQUENCIES as $freq)
-                                                    <option value="{{ $freq }}">{{ $freq }}</option>
+                                                    <option value="{{ $freq }}" @selected($wizardValues['monitoringFrequency'] === $freq)>{{ $freq }}</option>
                                                 @endforeach
                                             </select>
                                         </div>
@@ -977,7 +1029,7 @@
                                         <label for="f_lt" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">20A. Target Likelihood Setelah Mitigasi (1-5) <span class="text-rose-600 dark:text-rose-400">*</span></label>
                                         <select id="f_lt" name="lt" required x-model.number="lt" @change="clearError('lt')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             @foreach (Risk::LIKELIHOOD as $n => $t)
-                                                <option value="{{ $n }}">{{ $n }} - {{ $t }}</option>
+                                                <option value="{{ $n }}" @selected((int) $wizardValues['lt'] === (int) $n)>{{ $n }} - {{ $t }}</option>
                                             @endforeach
                                         </select>
                                         <span x-cloak x-show="errorFor('lt')" x-text="errorFor('lt')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
@@ -987,7 +1039,7 @@
                                         <label for="f_it" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">20B. Target Impact Setelah Mitigasi (1-5) <span class="text-rose-600 dark:text-rose-400">*</span></label>
                                         <select id="f_it" name="it" required x-model.number="it" @change="clearError('it')" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             @foreach (Risk::IMPACT as $n => $t)
-                                                <option value="{{ $n }}">{{ $n }} - {{ $t }}</option>
+                                                <option value="{{ $n }}" @selected((int) $wizardValues['it'] === (int) $n)>{{ $n }} - {{ $t }}</option>
                                             @endforeach
                                         </select>
                                         <span x-cloak x-show="errorFor('it')" x-text="errorFor('it')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
@@ -1110,11 +1162,12 @@
                                 <div class="grid gap-4 pt-2 md:grid-cols-3">
                                     <div class="md:col-span-2">
                                         <label for="f_approved_by_name" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">21A. Disetujui Oleh (Nama &amp; Jabatan Pimpinan Unit Kerja)</label>
-                                        <input id="f_approved_by_name" name="approved_by_name" maxlength="255" value="{{ old('approved_by_name', $editingRisk->approved_by_name ?? '') }}" placeholder="Contoh: Nama Pejabat (Kepala Bagian / Dekan)" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                        <input id="f_approved_by_name" type="text" name="approved_by_name" value="{{ $wizardValues['approvedByName'] }}" x-model="approvedByName" autocomplete="name" maxlength="255" placeholder="Contoh: Nama Pejabat (Kepala Bagian / Dekan)" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                        <p class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Opsional saat pengajuan awal; dapat diisi nama &amp; jabatan pimpinan unit kerja yang mengesahkan.</p>
                                     </div>
                                     <div>
                                         <label for="f_approved_at" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">21B. Tanggal Pengesahan Unit</label>
-                                        <input id="f_approved_at" type="date" name="approved_at" value="{{ old('approved_at', $editingRisk?->approved_at?->format('Y-m-d')) }}" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                        <input id="f_approved_at" type="date" name="approved_at" value="{{ $wizardValues['approvedAt'] }}" x-model="approvedAt" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                     </div>
                                 </div>
                             </section>
@@ -1153,7 +1206,8 @@
                                 </div>
                             </div>
                         @endif
-                    </form>
+                        </form>
+                    </div>
                 @endif
             @endunless
 
@@ -1309,6 +1363,7 @@
                                                 <div><dt class="font-bold text-slate-900 dark:text-white">9. Matriks RACI:</dt><dd>R: {{ $r->raci_r ?: '-' }} | A: {{ $r->raci_a ?: '-' }} | C: {{ $r->raci_c ?: '-' }} | I: {{ $r->raci_i ?: '-' }}</dd></div>
                                                 <div><dt class="font-bold text-slate-900 dark:text-white">Uraian Kontrol:</dt><dd>{{ $r->control ?: '-' }}</dd></div>
                                                 <div><dt class="font-bold text-slate-900 dark:text-white">Pemantauan:</dt><dd>{{ $r->monitoring_media ?: '-' }} ({{ $r->monitoring_frequency ?: 'Triwulan' }})</dd></div>
+                                                <div><dt class="font-bold text-slate-900 dark:text-white">21. Pengesahan Unit:</dt><dd>{{ $r->approved_by_name ?: '-' }}@if ($r->approved_at) ({{ $r->approved_at->format('d/m/Y') }})@endif</dd></div>
                                             </dl>
                                         </details>
                                     </td>
@@ -1675,7 +1730,7 @@
                                 </div>
                                 <div class="sm:col-span-2">
                                     <label class="block text-xs font-semibold text-slate-800 dark:text-slate-200">Catatan Evaluasi &amp; Bukti Dokumen Umum</label>
-                                    <input name="monitoring_note" value="{{ $r->monitoring_note }}" @disabled(! $editableMon) placeholder="Ringkasan capaian aktual triwulan berjalan" class="mt-1 min-h-[2.5rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                    <input type="text" name="monitoring_note" value="{{ $r->monitoring_note }}" @disabled(! $editableMon) placeholder="Ringkasan capaian aktual triwulan berjalan" class="mt-1 min-h-[2.5rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
                                     @if ($r->evidence_path)
                                         <div class="mt-1 flex items-center gap-3 text-[11px]">
                                             <span class="font-semibold text-slate-700 dark:text-slate-300">Berkas Utama: {{ $r->evidence_original_name ?: basename($r->evidence_path) }}</span>

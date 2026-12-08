@@ -13,7 +13,7 @@
     ])->values();
 @endphp
 <nav aria-label="Bilah utilitas atas" class="sticky top-0 z-40 border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-[#111B27] print:hidden">
-    <div class="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+    <div class="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:h-16 lg:px-8">
         {{-- Kiri: Tombol Menu Drawer (Mobile/Tablet) + Indikator Konteks Periode (Desktop) --}}
         <div class="flex min-w-0 items-center gap-3">
             <button type="button"

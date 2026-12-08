@@ -817,4 +817,189 @@ class QaBatchOneFixesTest extends TestCase
         $this->assertDatabaseMissing('risks', ['id' => $risk->id]);
         $this->assertSame(0, SystemNotification::where('risk_id', $risk->id)->count());
     }
+
+    public function test_batch7_bug5a_edit_prefill_ssr_and_json_config_approver_editable_and_845px_compact_header(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake(config('filesystems.evidence_disk', 'public'));
+        [$bpsrUser, $bpsr] = $this->createUnitUser('BPSR');
+        $cat = RiskCategory::where('code', 'KR-03')->firstOrFail();
+        $obj = RiskObjective::where('ss_code', 'SS 02')->firstOrFail();
+
+        $minimalPdf = "%PDF-1.4\n1 0 obj<<>>endobj\n2 0 obj<< /Type /Catalog /Pages 3 0 R >>endobj\n3 0 obj<< /Type /Pages /Kids [4 0 R] /Count 1 >>endobj\n4 0 obj<< /Type /Page /Parent 3 0 R /MediaBox [0 0 200 200] >>endobj\n%%EOF\n";
+        $pdfUpload = \Illuminate\Http\UploadedFile::fake()->createWithContent('QA7_Bukti_Edit.pdf', $minimalPdf);
+
+        // MINOR BARU: Pastikan kolom penyetuju pada halaman buat baru bertipe text dan dapat diisi
+        $createHtml = (string) $this->actingAs($bpsrUser)->get(route('risks.index'))->assertOk()->getContent();
+        $this->assertStringContainsString('id="f_approved_by_name" type="text" name="approved_by_name"', $createHtml);
+        $this->assertStringContainsString('Ekspor / PDF', $createHtml);
+        $this->assertStringContainsString('h-14 max-w-7xl', $createHtml);
+
+        $payload = [
+            'period_year' => 2026,
+            'risk_unit_id' => $bpsr->id,
+            'risk_objective_id' => $obj->id,
+            'ss_code' => $obj->ss_code,
+            'sk_code' => $obj->sk_code,
+            'objective_code' => $obj->sk_code,
+            'objective' => $obj->name,
+            'kpi_indicator' => 'Indikator uji "Batch 7" >= 95%',
+            'work_program' => "Program Kerja Batch 7\nBaris Kedua RKA",
+            'event' => 'Peristiwa Risiko Uji Batch 7 "Eksternal" & \'Kutip\'',
+            'risk_category_id' => $cat->id,
+            'cause' => 'Akar penyebab eksternal Batch 7',
+            'source' => 'Eksternal',
+            'impact_desc' => 'Dampak layanan eksternal Batch 7',
+            'owner' => 'Kepala Bagian BPSR',
+            'related_unit' => 'Mitra Eksternal / Regulator / PLN Group',
+            'raci_r' => 'Koordinator Perencanaan BPSR',
+            'raci_a' => 'Kepala Bagian BPSR',
+            'raci_c' => 'SPI',
+            'raci_i' => 'Rektorat',
+            'li' => 4,
+            'ii' => 5,
+            'control_availability' => 'Ada (Informal)',
+            'control_adequacy' => 'Belum Memadai',
+            'control_execution' => 75,
+            'control' => 'SOP Kontrol Uji Batch 7 Lengkap',
+            'lr' => 2,
+            'ir' => 4,
+            'option' => 'Avoiding',
+            'action' => 'Rencana perlakuan Avoiding Batch 7',
+            'mitigation_actions' => [
+                ['id' => null, 'description' => 'Butir mitigasi Batch 7 #1'],
+            ],
+            'pic' => 'Kepala Bagian BPSR',
+            'start_date' => '2026-03-01',
+            'due' => '2026-11-30',
+            'monitoring_media' => 'Dashboard Monitoring Bulanan',
+            'monitoring_frequency' => 'Bulanan',
+            'status' => Risk::STATUS_ON_GOING,
+            'lt' => 1,
+            'it' => 2,
+            'approved_by_name' => 'Dr. Uji Penyetuju BPSR',
+            'approved_at' => '2026-12-08',
+            'evidence_file' => $pdfUpload,
+        ];
+
+        $this->actingAs($bpsrUser)
+            ->post(route('risks.store'), $payload)
+            ->assertRedirect()
+            ->assertSessionHas('ok');
+
+        $saved = Risk::where('event', $payload['event'])->firstOrFail();
+        $this->assertSame('Dr. Uji Penyetuju BPSR', $saved->approved_by_name);
+        $this->assertSame('2026-12-08', $saved->approved_at?->format('Y-m-d'));
+
+        // Pastikan detail Buku Unit menampilkan kolom pengesahan unit
+        $this->actingAs($bpsrUser)->get(route('risks.index'))
+            ->assertOk()
+            ->assertSee('21. Pengesahan Unit:')
+            ->assertSee('Dr. Uji Penyetuju BPSR')
+            ->assertSee('08/12/2026');
+
+        // Meskipun sasaran dinonaktifkan kemudian, halaman Edit tetap memuat sasaran milik risiko ini
+        $obj->update(['is_active' => false]);
+
+        $editHtml = (string) $this->actingAs($bpsrUser)
+            ->get(route('risks.edit', $saved))
+            ->assertOk()
+            ->getContent();
+
+        // BUG-5A: Konfigurasi dipisah ke JSON script bersih dan form edit memakai x-data ringkas
+        $this->assertStringContainsString('x-data="riskWizard(\'risk-wizard-config\')"', $editHtml);
+        $this->assertMatchesRegularExpression('/<script type="application\/json" id="risk-wizard-config">([\s\S]*?)<\/script>/', $editHtml);
+        preg_match('/<script type="application\/json" id="risk-wizard-config">([\s\S]*?)<\/script>/', $editHtml, $jsonMatch);
+        $config = json_decode($jsonMatch[1], true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertTrue($config['editing']);
+        $this->assertSame($obj->ss_code, $config['values']['ssCode']);
+        $this->assertSame($obj->sk_code, $config['values']['skCode']);
+        $this->assertSame((string) $cat->id, (string) $config['values']['riskCategoryId']);
+        $this->assertSame('Eksternal', $config['values']['source']);
+        $this->assertSame(4, $config['values']['li']);
+        $this->assertSame(5, $config['values']['ii']);
+        $this->assertSame(2, $config['values']['lr']);
+        $this->assertSame(4, $config['values']['ir']);
+        $this->assertSame(1, $config['values']['lt']);
+        $this->assertSame(2, $config['values']['it']);
+        $this->assertSame('Avoiding', $config['values']['option']);
+        $this->assertSame('Bulanan', $config['values']['monitoringFrequency']);
+        $this->assertSame(Risk::STATUS_ON_GOING, $config['values']['status']);
+        $this->assertSame('2026-03-01', $config['values']['startDate']);
+        $this->assertSame('2026-11-30', $config['values']['dueDate']);
+        $this->assertSame('Dashboard Monitoring Bulanan', $config['values']['monitoringMedia']);
+        $this->assertSame('Dr. Uji Penyetuju BPSR', $config['values']['approvedByName']);
+        $this->assertSame('2026-12-08', $config['values']['approvedAt']);
+
+        // BUG-5A: Verifikasi DOM HTML mentah (tanpa JS) sudah mengisi seluruh input, textarea, dan select tersimpan
+        libxml_use_internal_errors(true);
+        $dom = new \DOMDocument();
+        $dom->loadHTML('<?xml encoding="utf-8" ?>' . $editHtml);
+        $xpath = new \DOMXPath($dom);
+
+        $selectedVal = function (string $id) use ($xpath): ?string {
+            $node = $xpath->query("//*[@id='{$id}']//option[@selected]")->item(0);
+            return $node instanceof \DOMElement ? $node->getAttribute('value') : null;
+        };
+        $inputVal = function (string $id) use ($xpath): ?string {
+            $node = $xpath->query("//*[@id='{$id}']")->item(0);
+            if (! $node instanceof \DOMElement) {
+                return null;
+            }
+            return strtolower($node->tagName) === 'textarea' ? $node->textContent : $node->getAttribute('value');
+        };
+
+        $this->assertSame($obj->ss_code, $selectedVal('f_ss_code'));
+        $this->assertSame($obj->sk_code, $selectedVal('f_sk_code'));
+        $this->assertSame($payload['kpi_indicator'], $inputVal('f_kpi_indicator'));
+        $this->assertSame($payload['work_program'], $inputVal('f_work_program'));
+        $this->assertSame($payload['event'], $inputVal('f_event'));
+        $this->assertSame((string) $cat->id, $selectedVal('f_risk_category_id'));
+        $this->assertSame('Eksternal', $selectedVal('f_source'));
+        $this->assertSame($payload['cause'], $inputVal('f_cause'));
+        $this->assertSame($payload['impact_desc'], $inputVal('f_impact_desc'));
+        $this->assertSame('Kepala Bagian BPSR', $inputVal('f_owner'));
+        $this->assertSame('Mitra Eksternal / Regulator / PLN Group', $selectedVal('f_related_unit'));
+        $this->assertSame('Koordinator Perencanaan BPSR', $inputVal('f_raci_r'));
+        $this->assertSame('4', $selectedVal('f_li'));
+        $this->assertSame('5', $selectedVal('f_ii'));
+        $this->assertSame('Ada (Informal)', $selectedVal('f_control_availability'));
+        $this->assertSame('Belum Memadai', $selectedVal('f_control_adequacy'));
+        $this->assertSame('75', $inputVal('f_control_execution'));
+        $this->assertSame($payload['control'], $inputVal('f_control'));
+        $this->assertSame('2', $selectedVal('f_lr'));
+        $this->assertSame('4', $selectedVal('f_ir'));
+        $this->assertSame('Avoiding', $selectedVal('f_option'));
+        $this->assertSame($payload['action'], $inputVal('f_action_summary'));
+        $this->assertSame('Kepala Bagian BPSR', $selectedVal('f_pic'));
+        $this->assertSame(Risk::STATUS_ON_GOING, $selectedVal('f_status'));
+        $this->assertSame('2026-03-01', $inputVal('f_start_date'));
+        $this->assertSame('2026-11-30', $inputVal('f_due'));
+        $this->assertSame('Dashboard Monitoring Bulanan', $inputVal('f_monitoring_media'));
+        $this->assertSame('Bulanan', $selectedVal('f_monitoring_frequency'));
+        $this->assertSame('1', $selectedVal('f_lt'));
+        $this->assertSame('2', $selectedVal('f_it'));
+        $this->assertSame('Dr. Uji Penyetuju BPSR', $inputVal('f_approved_by_name'));
+        $this->assertSame('2026-12-08', $inputVal('f_approved_at'));
+
+        // Uji simpan ubah-satu-kolom memastikan seluruh nilai lain tetap utuh
+        $updatePayload = $payload;
+        unset($updatePayload['evidence_file']);
+        $updatePayload['monitoring_media'] = 'Dashboard Monitoring Bulanan (Revisi 1 Kolom)';
+        $this->actingAs($bpsrUser)
+            ->put(route('risks.update', $saved), $updatePayload)
+            ->assertRedirect()
+            ->assertSessionHas('ok');
+
+        $updated = $saved->fresh();
+        $this->assertSame('Dashboard Monitoring Bulanan (Revisi 1 Kolom)', $updated->monitoring_media);
+        $this->assertSame('Eksternal', $updated->source);
+        $this->assertSame(4, (int) $updated->li);
+        $this->assertSame(5, (int) $updated->ii);
+        $this->assertSame(2, (int) $updated->lr);
+        $this->assertSame(4, (int) $updated->ir);
+        $this->assertSame(1, (int) $updated->lt);
+        $this->assertSame(2, (int) $updated->it);
+        $this->assertSame('Dr. Uji Penyetuju BPSR', $updated->approved_by_name);
+    }
 }

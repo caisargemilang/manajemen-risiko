@@ -158,9 +158,19 @@ class RiskController extends Controller
             }
         })->orderBy('sort_order')->orderBy('code')->get();
 
-        $objectives = RiskObjective::where('is_active', true)
-            ->when($user->risk_unit_id, function (Builder $q, int $unitId) {
-                $q->where(fn (Builder $sub) => $sub->whereNull('risk_unit_id')->orWhere('risk_unit_id', $unitId));
+        $objectives = RiskObjective::where(function (Builder $q) use ($editingRisk): void {
+            $q->where('is_active', true);
+            if ($editingRisk?->risk_objective_id) {
+                $q->orWhere('id', $editingRisk->risk_objective_id);
+            }
+        })
+            ->when($user->risk_unit_id, function (Builder $q, int $unitId) use ($editingRisk): void {
+                $q->where(function (Builder $sub) use ($unitId, $editingRisk): void {
+                    $sub->whereNull('risk_unit_id')->orWhere('risk_unit_id', $unitId);
+                    if ($editingRisk?->risk_objective_id) {
+                        $sub->orWhere('id', $editingRisk->risk_objective_id);
+                    }
+                });
             })
             ->orderBy('ss_code')
             ->orderBy('sk_code')
