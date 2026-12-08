@@ -207,9 +207,9 @@
                             <a href="{{ route('admin.audit-trail.index') }}" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800">Audit Trail</a>
                         @endif
                         <a href="{{ route('risks.export.excel', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-slate-100 dark:text-white dark:hover:bg-slate-800">Download Report {{ $selectedPeriod->year }} (.xlsx)</a>
-                        <a href="{{ route('risks.export', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800">Unduh CSV</a>
-                        <a href="{{ route('risks.pdf.download', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" download="report-risk-register-itpln-{{ $selectedPeriod->year }}.pdf" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-50 dark:text-rose-200 dark:hover:bg-rose-950/40">Unduh PDF (.pdf)</a>
-                        <a href="{{ route('risks.pdf', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" target="_blank" rel="noopener" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800">Cetak PDF</a>
+                        <a href="{{ route('risks.export', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800">Unduh CSV {{ $selectedPeriod->year }}</a>
+                        <a href="{{ route('risks.pdf.download', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" download="report-risk-register-itpln-{{ $selectedPeriod->year }}.pdf" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-rose-900 hover:bg-rose-50 dark:text-rose-200 dark:hover:bg-rose-950/40">Unduh PDF {{ $selectedPeriod->year }} (.pdf)</a>
+                        <a href="{{ route('risks.pdf', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" target="_blank" rel="noopener" class="flex min-h-[2.5rem] items-center rounded px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-slate-800">Cetak PDF {{ $selectedPeriod->year }}</a>
                     </div>
                 </details>
 
@@ -233,12 +233,12 @@
                        download="report-risk-register-itpln-{{ $selectedPeriod->year }}.pdf"
                        class="inline-flex min-h-[2.75rem] items-center gap-1.5 rounded-md border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-900 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
                         <svg class="h-4 w-4 text-rose-700 dark:text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
-                        <span>Unduh PDF (.pdf)</span>
+                        <span>Unduh PDF {{ $selectedPeriod->year }} (.pdf)</span>
                     </a>
                     <a href="{{ route('risks.pdf', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}" target="_blank" rel="noopener"
                        class="inline-flex min-h-[2.75rem] items-center gap-1.5 rounded-md border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700">
                         <svg class="h-4 w-4 text-rose-700 dark:text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V4h12v5M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M6 14h12v6H6v-6Z"/></svg>
-                        <span>Cetak PDF</span>
+                        <span>Cetak PDF {{ $selectedPeriod->year }}</span>
                     </a>
                 </div>
             </div>
@@ -251,7 +251,7 @@
             monitoringClientError: '',
             deleteModal: { open: false, code: '', event: '', url: '' }
          }"
-         x-init="if (window.location.hash === '#form-risiko') { mainTab = 'register'; formOpen = true; $nextTick(() => document.getElementById('form-risiko')?.scrollIntoView({ behavior: 'auto', block: 'start' })); }"
+         x-init="if (window.location.hash === '#form-risiko' || (formOpen && window.innerHeight <= 560)) { mainTab = 'register'; formOpen = true; $nextTick(() => document.getElementById('form-risiko')?.scrollIntoView({ behavior: 'auto', block: 'start' })); }"
          @hashchange.window="if (window.location.hash === '#form-risiko') { mainTab = 'register'; formOpen = true; $nextTick(() => document.getElementById('form-risiko')?.scrollIntoView({ behavior: 'auto', block: 'start' })); }"
          @monitoring-client-error.window="monitoringClientError = $event.detail"
          @pageshow.window="deleteModal.open = false"
@@ -273,9 +273,9 @@
                 Periksa kembali isian formulir: {{ $errors->first() }}
             </div>
         @endif
-        <div x-cloak x-show="monitoringClientError" class="rounded-md border border-rose-400 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-950 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100 print:hidden" role="alert">
-            Periksa kembali isian formulir: <span x-text="monitoringClientError"></span>
-        </div>
+        <template x-if="monitoringClientError">
+            <div class="rounded-md border border-rose-400 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-950 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100 print:hidden" role="alert" x-text="'Periksa kembali isian formulir: ' + monitoringClientError"></div>
+        </template>
 
         {{-- Bagian B.3: Batasan Tanggung Jawab Pengisian untuk Admin --}}
         @if ($isAdmin)
@@ -388,7 +388,7 @@
                               @submit.prevent="submitRisk()"
                               @open-fresh-risk-wizard.window="if (!editing) resetWizard()"
                               novalidate
-                              class="rounded-lg border border-slate-300 bg-white p-4 dark:border-slate-800 dark:bg-[#111B27] sm:p-5"
+                              class="scroll-mt-0 rounded-lg border border-slate-300 bg-white p-2.5 dark:border-slate-800 dark:bg-[#111B27] lg:p-5"
                               x-data="riskWizard('risk-wizard-config')">
                         @csrf
                         @if ($editingRisk) @method('PUT') @endif
@@ -396,62 +396,48 @@
 
                         {{-- Catatan Koreksi Admin Permanen saat Unit Membuka Form Edit untuk Revisi (Bagian C.1) --}}
                         @if ($editingRisk && ($editingRisk->last_admin_note || $editingRisk->review_note))
-                            <div class="mb-4 rounded-md border-l-4 border-amber-600 bg-amber-50 p-4 text-xs text-amber-950 dark:border-amber-400 dark:bg-amber-950/40 dark:text-amber-100">
+                            <div class="mb-3 rounded-md border-l-4 border-amber-600 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-400 dark:bg-amber-950/40 dark:text-amber-100 lg:mb-4 lg:p-4">
                                 <p class="font-bold">Catatan Koreksi Admin Sebelumnya (Wajib Ditindaklanjuti):</p>
                                 <p class="mt-1">{{ $editingRisk->review_note ?: $editingRisk->last_admin_note }}</p>
                             </div>
                         @endif
 
                         {{-- Bagian D.1: Header Otomatis Tahun & Unit Kerja + Panduan Konteks Renstra/RKA & Roadmap 2026->2027 --}}
-                        <div class="flex flex-col gap-3 border-b border-slate-200 pb-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between">
-                            <div>
-                                <div class="flex flex-wrap items-center gap-2">
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2 dark:border-slate-800 lg:gap-3 lg:pb-4">
+                            <div class="min-w-0">
+                                <div class="hidden flex-wrap items-center gap-2 lg:flex">
                                     <span class="rounded bg-[#0B2D48] px-2.5 py-0.5 font-mono text-xs font-bold text-white dark:bg-teal-700">TAHUN {{ $selectedPeriod->year }}</span>
                                     <span class="rounded border border-slate-300 bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">{{ $unitDisplayName }}</span>
                                     <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">
                                         {{ ! $canEditPlanning ? 'Mode Referensi Terkunci (Read-Only)' : 'Pengisian Berjenjang per 1 Program Kerja RKA' }}
                                     </span>
                                 </div>
-                                <h2 class="mt-1.5 text-lg font-bold text-slate-950 dark:text-white">
+                                <h2 class="text-sm font-bold leading-snug text-slate-950 dark:text-white sm:text-base lg:mt-1.5 lg:text-lg">
                                     {{ $editingRisk ? 'Revisi Risiko ' . $editingRisk->code : 'Formulir Identifikasi & Pengendalian Risiko Baru' }}
                                 </h2>
                             </div>
 
-                            <div class="flex flex-wrap items-center gap-2">
+                            <div class="flex flex-wrap items-center gap-1.5 lg:gap-2">
                                 <button type="button"
                                         @click="showAllSteps = !showAllSteps"
                                         :aria-pressed="showAllSteps.toString()"
-                                        class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
+                                        class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 lg:px-3.5 lg:py-2">
                                     <span x-text="showAllSteps ? 'Mode Bertahap' : 'Buka Lembar Penuh'">Buka Lembar Penuh</span>
                                 </button>
                                 @if ($editingRisk)
-                                    <a href="{{ route('risks.index', ['period_year' => $selectedPeriod->year]) }}" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200">
+                                    <a href="{{ route('risks.index', ['period_year' => $selectedPeriod->year]) }}" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 lg:px-3.5 lg:py-2">
                                         Batalkan
                                     </a>
                                 @else
-                                    <button type="button" @click="resetWizard(); formOpen = false" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200">
+                                    <button type="button" @click="resetWizard(); formOpen = false" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 lg:px-3.5 lg:py-2">
                                         Batalkan
                                     </button>
                                 @endif
                             </div>
                         </div>
 
-                        <details class="mt-3 rounded-md border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
-                            <summary class="font-semibold text-slate-900 dark:text-white">
-                                Panduan Acuan Renstra (SS/SK), Program Kerja RKA &amp; Transisi 2026 ke 2027
-                            </summary>
-                            <div class="mt-2 grid gap-2.5 lg:grid-cols-2">
-                                <p>
-                                    <strong class="text-slate-900 dark:text-white">Acuan Renstra &amp; Program Kerja RKA:</strong> Risiko diidentifikasi dari <strong>Sasaran Strategis (SS)</strong>, <strong>Sasaran Kinerja (SK)</strong>, dan <strong>Program Kerja RKA</strong> pada proses bisnis (Probis) unit. Pengisian dilakukan per 1 Program Kerja RKA secara bertahap agar fokus dan terukur.
-                                </p>
-                                <p>
-                                    <strong class="text-slate-900 dark:text-white">Transisi 2026 ke 2027:</strong> Pada periode <strong>2026</strong>, Indikator (2C) dan Program Kerja RKA (2D) diisi manual oleh unit. Mulai <strong>2027</strong>, sistem diarahkan terintegrasi otomatis dengan alur RKA &rarr; Laporan Triwulan &rarr; Manajemen Risiko.
-                                </p>
-                            </div>
-                        </details>
-
                         {{-- 4 TAB TAHAP PERENCANAAN --}}
-                        <div x-show="!showAllSteps" class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                        <div x-show="!showAllSteps" class="mt-2 grid grid-cols-2 gap-1.5 sm:grid-cols-4 lg:mt-3 lg:gap-2">
                             @foreach ([
                                 [1, 'RR-1 (Tahap 1)', 'Identifikasi, SS/SK & RACI'],
                                 [2, 'RR-2 (Tahap 2 & 3)', 'Inherent, Kontrol & Residual'],
@@ -461,7 +447,7 @@
                                 <button type="button"
                                         @click="goTo({{ $num }})"
                                         :disabled="!canGoTo({{ $num }})"
-                                        class="flex min-h-[3.25rem] items-center gap-2.5 rounded-md border px-3 py-2 text-left text-xs font-semibold transition-colors"
+                                        class="flex min-h-[2.75rem] items-center gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs font-semibold transition-colors lg:min-h-[3.25rem] lg:gap-2.5 lg:px-3 lg:py-2"
                                         :class="currentStep === {{ $num }}
                                             ? 'border-[#0B2D48] bg-[#0B2D48] text-white dark:border-teal-500 dark:bg-teal-800'
                                             : (canGoTo({{ $num }})
@@ -469,36 +455,36 @@
                                                 : 'border-slate-200 bg-slate-100 text-slate-500 opacity-75 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-500')">
                                     <span class="font-mono text-xs font-bold">{{ $num }}.</span>
                                     <span class="min-w-0 flex-1 leading-tight">
-                                        <span class="block font-mono text-[10px] opacity-80">{{ $tag }}</span>
+                                        <span class="hidden font-mono text-[10px] opacity-80 lg:block">{{ $tag }}</span>
                                         <span class="block truncate">{{ $title }}</span>
                                     </span>
                                 </button>
                             @endforeach
                         </div>
 
-                        <fieldset @disabled(! $canEditPlanning) class="mt-5 space-y-6">
+                        <fieldset @disabled(! $canEditPlanning) class="mt-2.5 space-y-4 lg:mt-5 lg:space-y-6">
                             {{-- ============================================================== --}}
                             {{-- TAHAP 1: RISK REGISTER 1 (NOMOR 1 s/d 9 RACI)                  --}}
                             {{-- ============================================================== --}}
-                            <section x-show="showAllSteps || currentStep === 1" data-step="1" class="rounded-md border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-[#182535] sm:p-5">
-                                <div class="border-b border-slate-200 pb-3 dark:border-slate-700">
-                                    <span class="font-mono text-xs font-bold uppercase text-[#0F766E] dark:text-teal-400">Risk Register 1 · Penetapan Konteks, SS/SK, &amp; Matriks RACI</span>
-                                    <h3 class="mt-0.5 text-base font-bold text-slate-950 dark:text-white">Formulir Identifikasi Risiko Terstruktur (Nomor 1 s/d 9)</h3>
-                                    <p class="text-xs text-slate-600 dark:text-slate-300">Seluruh kolom bertanda bintang merah (<span class="font-bold text-rose-600">*</span>) wajib dilengkapi.</p>
+                            <section x-show="showAllSteps || currentStep === 1" data-step="1" class="rounded-md border border-slate-200 bg-slate-50/70 p-2.5 dark:border-slate-800 dark:bg-[#182535] lg:p-5">
+                                <div class="flex flex-wrap items-baseline justify-between gap-1.5 border-b border-slate-200 pb-1.5 dark:border-slate-700 lg:block lg:pb-3">
+                                    <span class="hidden font-mono text-xs font-bold uppercase text-[#0F766E] dark:text-teal-400 lg:inline">Risk Register 1 · Penetapan Konteks, SS/SK, &amp; Matriks RACI</span>
+                                    <h3 class="text-xs font-bold text-slate-950 dark:text-white sm:text-sm lg:mt-0.5 lg:text-base">Formulir Identifikasi Risiko Terstruktur (Nomor 1 s/d 9)</h3>
+                                    <p class="hidden text-xs text-slate-600 dark:text-slate-300 lg:block">Seluruh kolom bertanda bintang merah (<span class="font-bold text-rose-600">*</span>) wajib dilengkapi.</p>
                                 </div>
 
-                                <div class="mt-4 space-y-5">
+                                <div class="mt-2 space-y-2.5 lg:mt-4 lg:space-y-5">
                                     {{-- NOMOR 1: TAHUN & UNIT KERJA OTOMATIS (D.1) --}}
-                                    <div class="grid gap-4 sm:grid-cols-4">
+                                    <div class="grid gap-2.5 sm:grid-cols-4 lg:gap-4">
                                         <div>
-                                            <label for="f_period_year_display" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                                            <label for="f_period_year_display" class="block text-xs font-semibold text-slate-800 dark:text-slate-200 lg:text-sm">
                                                 Tahun Aktif <span class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
                                             <input id="f_period_year_display" type="text" value="{{ $selectedPeriod->year }}" readonly
                                                    class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-slate-100 font-mono text-sm font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
                                         </div>
                                         <div class="sm:col-span-3">
-                                            <label for="f_risk_unit_display" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
+                                            <label for="f_risk_unit_display" class="block text-xs font-semibold text-slate-800 dark:text-slate-200 lg:text-sm">
                                                 1. Unit Kerja (Otomatis Sesuai Sesi Login) <span class="text-rose-600 dark:text-rose-400">*</span>
                                             </label>
                                             @if ($lockedUnit && (! $editingRisk || (int) $editingRisk->risk_unit_id === (int) $lockedUnit->id))
@@ -518,11 +504,11 @@
                                     </div>
 
                                     {{-- NOMOR 2: STRUKTUR SASARAN SS 01..SS 08, SK BERJENJANG, 2C TEKS BEBAS, 2D TEKS BEBAS RKA (D.2 - D.5) --}}
-                                    <div class="rounded-md border border-slate-300 bg-white p-4 dark:border-slate-700 dark:bg-[#111B27]">
-                                        <p class="text-sm font-bold text-slate-900 dark:text-white">
+                                    <div class="rounded-md border border-slate-300 bg-white p-3 dark:border-slate-700 dark:bg-[#111B27] lg:p-4">
+                                        <p class="text-xs font-bold text-slate-900 dark:text-white lg:text-sm">
                                             2. Sasaran Strategis (SS), Sasaran Kinerja (SK), Indikator &amp; Program Kerja RKA <span class="text-rose-600 dark:text-rose-400">*</span>
                                         </p>
-                                        <div class="mt-3 grid gap-4 md:grid-cols-2">
+                                        <div class="mt-2 grid gap-3 md:grid-cols-2 lg:mt-3 lg:gap-4">
                                             <div>
                                                 <label for="f_ss_code" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">
                                                     2A. Kode Sasaran Strategis (SS 01 s/d SS 08) <span class="text-rose-600 dark:text-rose-400">*</span>
@@ -702,6 +688,20 @@
                                             </div>
                                         </div>
                                     </div>
+
+                                    <details class="rounded-md border border-slate-200 bg-white px-3.5 py-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                                        <summary class="font-semibold text-slate-900 dark:text-white">
+                                            Panduan Acuan Renstra (SS/SK), Program Kerja RKA &amp; Transisi 2026 ke 2027
+                                        </summary>
+                                        <div class="mt-2 grid gap-2.5 lg:grid-cols-2">
+                                            <p>
+                                                <strong class="text-slate-900 dark:text-white">Acuan Renstra &amp; Program Kerja RKA:</strong> Risiko diidentifikasi dari <strong>Sasaran Strategis (SS)</strong>, <strong>Sasaran Kinerja (SK)</strong>, dan <strong>Program Kerja RKA</strong> pada proses bisnis (Probis) unit. Pengisian dilakukan per 1 Program Kerja RKA secara bertahap agar fokus dan terukur.
+                                            </p>
+                                            <p>
+                                                <strong class="text-slate-900 dark:text-white">Transisi 2026 ke 2027:</strong> Pada periode <strong>2026</strong>, Indikator (2C) dan Program Kerja RKA (2D) diisi manual oleh unit. Mulai <strong>2027</strong>, sistem diarahkan terintegrasi otomatis dengan alur RKA &rarr; Laporan Triwulan &rarr; Manajemen Risiko.
+                                            </p>
+                                        </div>
+                                    </details>
                                 </div>
                             </section>
 
@@ -834,24 +834,33 @@
                                         </div>
 
                                         <div class="rounded-md border border-slate-200 bg-slate-50 p-3.5 dark:border-slate-800 dark:bg-slate-900 lg:col-span-5">
-                                            <div class="flex items-center justify-between gap-2">
+                                            @php
+                                                $ssrResScore = (int) $wizardValues['lr'] * (int) $wizardValues['ir'];
+                                                $ssrResLevel = Risk::level($ssrResScore)[0];
+                                                $ssrResCode = Risk::matrixCode((int) $wizardValues['lr'], (int) $wizardValues['ir']);
+                                                $ssrResAppetite = Risk::appetiteLevel((int) $wizardValues['lr'], (int) $wizardValues['ir'])
+                                                    . (Risk::isOutsideAppetite((int) $wizardValues['lr'], (int) $wizardValues['ir']) ? ' (Luar Appetite)' : ' (Dalam Appetite)');
+                                            @endphp
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
                                                 <span class="text-xs font-semibold text-slate-700 dark:text-slate-300">Score Residual Risk:</span>
-                                                <span class="inline-flex items-center gap-1.5 rounded border px-2.5 py-0.5 font-mono text-xs font-bold" :style="levelBadgeStyle(lr * ir)" x-text="matrixCode(lr, ir) + ' ' + (lr * ir) + ' · ' + level(lr * ir)"></span>
+                                                <span class="inline-flex items-center gap-1.5 rounded border px-2.5 py-0.5 font-mono text-xs font-bold" :style="levelBadgeStyle(lr * ir)" x-text="matrixCode(lr, ir) + ' ' + (lr * ir) + ' · ' + level(lr * ir)">{{ $ssrResCode }} {{ $ssrResScore }} · {{ $ssrResLevel }}</span>
                                             </div>
-                                            <div class="mt-2 flex items-center justify-between gap-2">
+                                            <div class="mt-2 flex flex-wrap items-center justify-between gap-2">
                                                 <span class="text-xs font-semibold text-slate-700 dark:text-slate-300">Appetite residual:</span>
-                                                <span class="inline-flex rounded border px-2 py-0.5 text-xs font-bold" :style="appetiteBadgeStyle(lr, ir)" x-text="appetiteLevel(lr, ir) + (isOutsideAppetite(lr, ir) ? ' (Luar Appetite)' : ' (Dalam Appetite)')"></span>
+                                                <span id="f_residual_appetite_badge" class="inline-flex rounded border px-2 py-0.5 text-xs font-bold" :style="appetiteBadgeStyle(lr, ir)" x-text="appetiteLabel(lr, ir)">{{ $ssrResAppetite }}</span>
                                             </div>
                                         </div>
                                     </div>
                                 </div>
 
-                                <div x-show="!requiresResidual()" x-cloak class="rounded-md border border-teal-300 bg-teal-50/70 px-4 py-3 text-xs text-teal-950 dark:border-teal-700 dark:bg-teal-950/40 dark:text-teal-100">
-                                    <input type="hidden" name="lr" :disabled="requiresResidual()" :value="li">
-                                    <input type="hidden" name="ir" :disabled="requiresResidual()" :value="ii">
-                                    <p class="font-bold">Penilaian Residual Risk Dilewati Otomatis (Area Hijau / Kuning)</p>
-                                    <p class="mt-0.5">Karena Score Inherent Risk bernilai rendah / dalam batas appetite (<span class="font-mono font-bold" x-text="matrixCode(li, ii) + ' ' + (li * ii)"></span>), sistem langsung melompat ke tahap <strong>Risk Treatment</strong>.</p>
-                                </div>
+                                <template x-if="!requiresResidual()">
+                                    <div class="rounded-md border border-teal-300 bg-teal-50/70 px-4 py-3 text-xs text-teal-950 dark:border-teal-700 dark:bg-teal-950/40 dark:text-teal-100">
+                                        <input type="hidden" name="lr" :value="li">
+                                        <input type="hidden" name="ir" :value="ii">
+                                        <p class="font-bold">Penilaian Residual Risk Dilewati Otomatis (Area Hijau / Kuning)</p>
+                                        <p class="mt-0.5">Karena Score Inherent Risk bernilai rendah / dalam batas appetite (<span class="font-mono font-bold" x-text="matrixCode(li, ii) + ' ' + (li * ii)"></span>), sistem langsung melompat ke tahap <strong>Risk Treatment</strong>.</p>
+                                    </div>
+                                </template>
                             </section>
 
                             {{-- ======================================================================= --}}
@@ -997,7 +1006,7 @@
                                             </label>
                                             <input id="f_evidence_file" type="file" name="evidence_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" @change="validateEvidenceInput($event)" class="mt-1 block min-h-[2.75rem] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             <p class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Format yang diterima: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG · Ukuran maksimal 5 MB.</p>
-                                            <span x-cloak x-show="errorFor('evidence_file')" x-text="errorFor('evidence_file')" role="alert" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
+                                            <span x-cloak x-show="errorFor('evidence_file')" x-text="errorFor('evidence_file')" :role="errorFor('evidence_file') ? 'alert' : null" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                             @if ($editingRisk?->evidence_path)
                                                 <div class="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
                                                     <span class="text-slate-600 dark:text-slate-300">Berkas saat ini: <strong>{{ $editingRisk->evidence_original_name ?: basename($editingRisk->evidence_path) }}</strong></span>
@@ -1186,7 +1195,7 @@
                                 </div>
 
                                 <div class="flex flex-col gap-2 sm:flex-row sm:items-center">
-                                    <p x-show="stepError" x-text="stepError" role="alert" class="text-xs font-semibold text-rose-700 dark:text-rose-400"></p>
+                                    <p x-show="stepError" x-text="stepError" :role="stepError ? 'alert' : null" class="text-xs font-semibold text-rose-700 dark:text-rose-400"></p>
 
                                     <button type="button"
                                             x-show="!showAllSteps && currentStep < 4"
@@ -1224,7 +1233,7 @@
                     </div>
                     @if (! $isAdmin && $canEditPlanning)
                         <button type="button"
-                                @click="if (!formOpen) { $dispatch('open-fresh-risk-wizard'); } formOpen = true; $nextTick(() => document.getElementById('form-risiko')?.scrollIntoView({ behavior: 'auto', block: 'start' }))"
+                                @click="if (!formOpen) { $dispatch('open-fresh-risk-wizard'); } formOpen = true; $nextTick(() => window.requestAnimationFrame(() => document.getElementById('form-risiko')?.scrollIntoView({ behavior: 'auto', block: 'start' })))"
                                 class="inline-flex min-h-[2.75rem] shrink-0 items-center justify-center gap-1.5 rounded-md bg-[#0F766E] px-4 py-2 text-xs font-bold text-white hover:bg-teal-800 print:hidden">
                             <span>+ Tambah Risk Baru</span>
                         </button>
@@ -1616,9 +1625,9 @@
                               @submit="validateBeforeSubmit($event)"
                               class="mt-3 space-y-4">
                             @csrf
-                            <div x-cloak x-show="errorMsg" role="alert" class="rounded-md border border-rose-400 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-950 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100">
-                                Periksa kembali isian formulir: <span x-text="errorMsg"></span>
-                            </div>
+                            <template x-if="errorMsg">
+                                <div role="alert" class="rounded-md border border-rose-400 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-950 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100" x-text="'Periksa kembali isian formulir: ' + errorMsg"></div>
+                            </template>
                             <div class="overflow-x-auto">
                                 <table class="w-full min-w-[62rem] border-collapse text-xs">
                                     <thead>

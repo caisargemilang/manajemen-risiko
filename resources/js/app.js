@@ -221,7 +221,14 @@ Alpine.data('notificationBell', (config = {}) => ({
             return;
         }
         const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        const prevItems = [...this.items];
+        const prevCount = this.unreadCount;
+
+        // Pembaruan optimistik seketika agar pengguna tidak tertahan di status "Menandai..."
         this.busyIds = [...this.busyIds, item.id];
+        this.items = this.items.filter((entry) => entry.id !== item.id);
+        this.unreadCount = Math.max(0, this.unreadCount - 1);
+        this.emitCount();
 
         try {
             const res = await window.fetch(item.read_url, {
@@ -232,20 +239,26 @@ Alpine.data('notificationBell', (config = {}) => ({
                     'X-Requested-With': 'XMLHttpRequest',
                 },
                 credentials: 'same-origin',
+                keepalive: true,
             });
             if (res.ok) {
                 const data = await res.json();
-                this.items = this.items.filter((entry) => entry.id !== item.id);
-                this.unreadCount = typeof data.unread_count === 'number'
-                    ? data.unread_count
-                    : Math.max(0, this.unreadCount - 1);
-                this.emitCount();
+                if (typeof data.unread_count === 'number') {
+                    this.unreadCount = data.unread_count;
+                    this.emitCount();
+                }
                 if (this.items.length < 8 && this.unreadCount > this.items.length) {
                     this.refresh();
                 }
+            } else {
+                this.items = prevItems;
+                this.unreadCount = prevCount;
+                this.emitCount();
             }
         } catch (_) {
-            // Abaikan kegagalan jaringan sementara.
+            this.items = prevItems;
+            this.unreadCount = prevCount;
+            this.emitCount();
         } finally {
             this.busyIds = this.busyIds.filter((id) => id !== item.id);
         }
@@ -683,15 +696,30 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     },
 
     matrixCode(likelihood, impact) {
-        return this.matrixCodes[likelihood]?.[impact] || 'H';
+        const l = Math.min(5, Math.max(1, Number(likelihood) || 1));
+        const i = Math.min(5, Math.max(1, Number(impact) || 1));
+        return this.matrixCodes?.[l]?.[i] || this.matrixCodes?.[String(l)]?.[String(i)] || 'H';
     },
 
     appetiteLevel(likelihood, impact) {
-        return this.appetiteMatrix[likelihood]?.[impact] || 'Ekstrem';
+        const l = Math.min(5, Math.max(1, Number(likelihood) || 1));
+        const i = Math.min(5, Math.max(1, Number(impact) || 1));
+        const val = this.appetiteMatrix?.[l]?.[i] || this.appetiteMatrix?.[String(l)]?.[String(i)];
+        if (val) return val;
+        const score = l * i;
+        if (score <= 4) return 'Rendah';
+        if (score <= 9) return 'Moderat';
+        if (score <= 15) return 'Tinggi';
+        return 'Ekstrem';
     },
 
     isOutsideAppetite(likelihood, impact) {
         return ['Tinggi', 'Ekstrem'].includes(this.appetiteLevel(likelihood, impact));
+    },
+
+    appetiteLabel(likelihood, impact) {
+        const lvl = this.appetiteLevel(likelihood, impact);
+        return `${lvl} (${this.isOutsideAppetite(likelihood, impact) ? 'Luar Appetite' : 'Dalam Appetite'})`;
     },
 
     appetiteBadgeStyle(likelihood, impact) {

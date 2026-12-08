@@ -5,7 +5,13 @@
 @layer base {
     html {
         font-variant-numeric: tabular-nums;
-        scroll-padding-top: 5.5rem;
+        scroll-padding-top: 3.75rem;
+    }
+
+    @media (min-width: 1024px) {
+        html {
+            scroll-padding-top: 5.5rem;
+        }
     }
 
     a[href],

@@ -23,7 +23,9 @@
                 {{ session('password_reset_error_message') ?: $errors->first() }}
             </div>
         @endif
-        <div x-cloak x-show="clientError" class="rounded-md border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100" role="alert" x-text="clientError"></div>
+        <template x-if="clientError">
+            <div class="rounded-md border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100" role="alert" x-text="clientError"></div>
+        </template>
 
         <section class="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-[#111B27] sm:p-6" aria-labelledby="tambah-akun-heading">
             <h2 id="tambah-akun-heading" class="text-base font-bold text-slate-950 dark:text-white">Buat Akun Login Kepala Bagian / Pimpinan Unit Baru</h2>

@@ -48,8 +48,11 @@
         <div class="space-y-1">
             <p class="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-300">Menu Utama</p>
 
-            @php $isDash = request()->routeIs('dashboard'); @endphp
-            <a href="{{ route('dashboard') }}" @if ($isDash) aria-current="page" @endif class="{{ $baseLinkClass }} {{ $isDash ? $activeClass : $inactiveClass }}">
+            @php
+                $isDash = request()->routeIs('dashboard');
+                $sidebarPeriodParams = request()->filled('period_year') ? ['period_year' => request()->query('period_year')] : [];
+            @endphp
+            <a href="{{ route('dashboard', $sidebarPeriodParams) }}" @if ($isDash) aria-current="page" @endif class="{{ $baseLinkClass }} {{ $isDash ? $activeClass : $inactiveClass }}">
                 <span class="flex items-center gap-3">
                     <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M3 13h8V3H3v10Zm10 8h8V11h-8v10ZM3 21h8v-6H3v6Zm10-10h8V3h-8v8Z"/>
@@ -59,7 +62,7 @@
             </a>
 
             @php $isRisks = request()->routeIs('risks.index') || request()->routeIs('risks.edit'); @endphp
-            <a href="{{ route('risks.index') }}" @if ($isRisks) aria-current="page" @endif class="{{ $baseLinkClass }} {{ $isRisks ? $activeClass : $inactiveClass }}">
+            <a href="{{ route('risks.index', $sidebarPeriodParams) }}" @if ($isRisks) aria-current="page" @endif class="{{ $baseLinkClass }} {{ $isRisks ? $activeClass : $inactiveClass }}">
                 <span class="flex items-center gap-3">
                     <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M12 3 4 7v5c0 5 3.4 8.7 8 10 4.6-1.3 8-5 8-10V7l-8-4Z"/>

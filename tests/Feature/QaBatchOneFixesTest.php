@@ -808,7 +808,7 @@ class QaBatchOneFixesTest extends TestCase
             ->assertSee('open-fresh-risk-wizard', false)
             ->assertSee('cleanDefaults', false)
             ->assertSee('<details', false)
-            ->assertSee('grid-cols-2 gap-2 sm:grid-cols-4', false);
+            ->assertSee('grid-cols-2 gap-1.5 sm:grid-cols-4', false);
 
         // Pembersihan notifikasi yatim saat risiko dihapus
         $this->assertSame(1, SystemNotification::where('risk_id', $risk->id)->count());
@@ -1001,5 +1001,190 @@ class QaBatchOneFixesTest extends TestCase
         $this->assertSame(1, (int) $updated->lt);
         $this->assertSame(2, (int) $updated->it);
         $this->assertSame('Dr. Uji Penyetuju BPSR', $updated->approved_by_name);
+    }
+
+    public function test_batch8_no_phantom_error_banner_residual_appetite_pdf_2025_approved_filter_and_instant_notif_read(): void
+    {
+        $admin = $this->createAdmin();
+        [$bpsrUser, $bpsr] = $this->createUnitUser('BPSR');
+        $cat = RiskCategory::where('code', 'KR-01')->firstOrFail();
+        $obj = RiskObjective::where('ss_code', 'SS 01')->firstOrFail();
+        $period2026 = RiskPeriod::where('year', 2026)->firstOrFail();
+
+        // Buat arsip periode 2025 bila belum ada di lingkungan sqlite test
+        RiskPeriod::firstOrCreate(
+            ['year' => 2025],
+            [
+                'name' => 'Arsip Periode Tahunan 2025',
+                'status' => 'closed',
+                'active_phase' => 'monitoring',
+                'active_quarter' => 4,
+                'is_active' => false,
+            ]
+        );
+
+        // ANOMALI (a): Simpan risiko sukses tidak boleh menyisakan elemen "Periksa kembali isian formulir:" aktif di DOM
+        $payload = [
+            'period_year' => 2026,
+            'risk_unit_id' => $bpsr->id,
+            'risk_objective_id' => $obj->id,
+            'ss_code' => $obj->ss_code,
+            'sk_code' => $obj->sk_code,
+            'objective_code' => $obj->sk_code,
+            'objective' => $obj->name,
+            'kpi_indicator' => 'Indikator uji Batch 8',
+            'work_program' => 'Program Kerja Batch 8',
+            'event' => 'Risiko Uji Batch 8 Disetujui',
+            'risk_category_id' => $cat->id,
+            'cause' => 'Penyebab uji Batch 8',
+            'source' => 'Internal',
+            'impact_desc' => 'Dampak uji Batch 8',
+            'owner' => 'Kepala Bagian BPSR',
+            'related_unit' => 'Internal Unit Sendiri',
+            'raci_r' => 'Staf BPSR',
+            'raci_a' => 'Kepala Bagian BPSR',
+            'raci_c' => 'Admin Risiko',
+            'raci_i' => 'Rektorat',
+            'li' => 4,
+            'ii' => 5,
+            'control_availability' => 'Ada (Formal)',
+            'control_adequacy' => 'Memadai',
+            'control_execution' => 100,
+            'control' => 'SOP uji Batch 8',
+            'lr' => 2,
+            'ir' => 4,
+            'option' => 'Reducing',
+            'action' => 'Tindakan uji Batch 8',
+            'pic' => 'Kepala Bagian BPSR',
+            'start_date' => '2026-01-15',
+            'due' => '2026-12-15',
+            'monitoring_media' => 'Laporan Bulanan',
+            'monitoring_frequency' => 'Bulanan',
+            'status' => Risk::STATUS_NOT_STARTED,
+            'lt' => 1,
+            'it' => 2,
+        ];
+
+        $afterSaveHtml = (string) $this->actingAs($bpsrUser)
+            ->followingRedirects()
+            ->post(route('risks.store'), $payload)
+            ->assertOk()
+            ->getContent();
+
+        $this->assertStringContainsString('berhasil disimpan', $afterSaveHtml);
+        // Banner client-side dibungkus <template x-if> sehingga tidak merender div role="alert" kosong di DOM
+        $this->assertStringContainsString('<template x-if="monitoringClientError">', $afterSaveHtml);
+        $this->assertStringNotContainsString('Periksa kembali isian formulir: <span', $afterSaveHtml);
+
+        $approvedRisk = Risk::where('event', 'Risiko Uji Batch 8 Disetujui')->firstOrFail();
+
+        // ANOMALI (b): Form Edit menampilkan teks lengkap Appetite residual (tanpa "()" terpotong)
+        $editHtml = (string) $this->actingAs($bpsrUser)
+            ->get(route('risks.edit', $approvedRisk))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('id="f_residual_appetite_badge"', $editHtml);
+        $this->assertStringContainsString('Moderat (Dalam Appetite)', $editHtml);
+        $this->assertStringContainsString('<template x-if="!requiresResidual()">', $editHtml);
+
+        // SEBAGIAN (2): Admin menyetujui risiko, lalu filter review_status=Disetujui & Menunggu Review bekerja presisi untuk BPSR dan Admin
+        $pendingRisk = Risk::create([
+            'risk_period_id' => $period2026->id,
+            'risk_unit_id' => $bpsr->id,
+            'user_id' => $bpsrUser->id,
+            'code' => '2026-KR-01-BPSR-98',
+            'ss_code' => 'SS 01',
+            'sk_code' => 'SS01-SK01',
+            'objective_code' => 'SS01-SK01',
+            'objective' => $obj->name,
+            'kpi_indicator' => 'Indikator pending',
+            'work_program' => 'Program pending',
+            'event' => 'Risiko Uji Batch 8 Menunggu Review',
+            'category' => $cat->name,
+            'risk_category_id' => $cat->id,
+            'cause' => 'Penyebab pending',
+            'source' => 'Internal',
+            'impact_desc' => 'Dampak pending',
+            'owner' => 'Kepala Bagian BPSR',
+            'related_unit' => 'Internal Unit Sendiri',
+            'li' => 3,
+            'ii' => 3,
+            'control' => 'SOP pending',
+            'lr' => 2,
+            'ir' => 2,
+            'option' => 'Reducing',
+            'action' => 'Mitigasi pending',
+            'pic' => 'Kepala Bagian BPSR',
+            'start_date' => '2026-01-15',
+            'due' => '2026-12-15',
+            'status' => Risk::STATUS_NOT_STARTED,
+            'lt' => 1,
+            'it' => 1,
+            'review_status' => Risk::REVIEW_PENDING,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('risks.review', $approvedRisk), [
+                'review_status' => Risk::REVIEW_APPROVED,
+            ])
+            ->assertRedirect();
+        $this->assertSame(Risk::REVIEW_APPROVED, $approvedRisk->fresh()->review_status);
+
+        // Filter Disetujui (BPSR)
+        $this->actingAs($bpsrUser)
+            ->get(route('risks.index', ['period_year' => 2026, 'review_status' => Risk::REVIEW_APPROVED]))
+            ->assertOk()
+            ->assertSee('Risiko Uji Batch 8 Disetujui')
+            ->assertDontSee('Risiko Uji Batch 8 Menunggu Review');
+
+        // Filter Menunggu Review (BPSR)
+        $this->actingAs($bpsrUser)
+            ->get(route('risks.index', ['period_year' => 2026, 'review_status' => Risk::REVIEW_PENDING]))
+            ->assertOk()
+            ->assertSee('Risiko Uji Batch 8 Menunggu Review')
+            ->assertDontSee('Risiko Uji Batch 8 Disetujui');
+
+        // Filter Disetujui (Admin)
+        $this->actingAs($admin)
+            ->get(route('risks.index', ['period_year' => 2026, 'review_status' => Risk::REVIEW_APPROVED]))
+            ->assertOk()
+            ->assertSee('Risiko Uji Batch 8 Disetujui')
+            ->assertDontSee('Risiko Uji Batch 8 Menunggu Review');
+
+        // SEBAGIAN (1): Export PDF 2025 bekerja penuh untuk Admin & Unit (BPSR), serta sidebar & tombol menampilkan tahun 2025
+        $dash2025Html = (string) $this->actingAs($bpsrUser)
+            ->get(route('dashboard', ['period_year' => 2025]))
+            ->assertOk()
+            ->getContent();
+        $this->assertStringContainsString('Unduh PDF 2025 (.pdf)', $dash2025Html);
+        $this->assertStringContainsString('period_year=2025', $dash2025Html);
+
+        foreach ([$bpsrUser, $admin] as $actor) {
+            $pdf2025 = $this->actingAs($actor)
+                ->get(route('risks.pdf.download', ['period_year' => 2025]))
+                ->assertOk();
+            $this->assertStringContainsString('application/pdf', (string) $pdf2025->headers->get('Content-Type'));
+            $this->assertStringContainsString('report-risk-register-itpln-2025.pdf', (string) $pdf2025->headers->get('Content-Disposition'));
+            $this->assertStringStartsWith('%PDF-1.4', (string) $pdf2025->getContent());
+            $this->assertStringEndsWith('%%EOF', (string) $pdf2025->getContent());
+        }
+
+        // ANOMALI (c): Endpoint markRead JSON langsung memperbarui read_at & mengembalikan unread_count akurat
+        $infoNotif = SystemNotification::create([
+            'recipient_risk_unit_id' => $bpsr->id,
+            'for_admin' => false,
+            'sender_id' => $admin->id,
+            'type' => 'direct_notice',
+            'requires_action' => false,
+            'title' => 'Info Uji Batch 8',
+            'message' => 'Uji tandai dibaca cepat.',
+            'action_url' => route('dashboard'),
+        ]);
+
+        $this->actingAs($bpsrUser)
+            ->postJson(route('notifications.read', $infoNotif))
+            ->assertOk()
+            ->assertJson(['ok' => true]);
+        $this->assertNotNull($infoNotif->fresh()->read_at);
     }
 }
