@@ -27,16 +27,28 @@
 
         @vite(['resources/css/app.css', 'resources/js/app.js'])
         <style>
-            @media (max-height: 520px) {
-                .login-header-inner { padding-top: 0.5rem !important; padding-bottom: 0.25rem !important; }
-                .login-logo-img { height: 1.5rem !important; }
-                .login-main-grid { padding-top: 0.5rem !important; padding-bottom: 0.5rem !important; gap: 0.75rem !important; align-items: start !important; }
-                .login-card-box { padding: 0.875rem 1rem !important; }
-                .login-card-title { font-size: 1rem !important; line-height: 1.3 !important; }
-                .login-card-subtitle { display: none !important; }
-                .login-card-body { margin-top: 0.5rem !important; }
-                .login-form-stack { gap: 0.5rem !important; }
-                .login-form-stack > * + * { margin-top: 0.5rem !important; }
+            @media (max-height: 540px) {
+                .login-header-inner { padding-top: 0.35rem !important; padding-bottom: 0.2rem !important; }
+                .login-logo-box { padding: 0.25rem 0.5rem !important; }
+                .login-logo-img { height: 1.4rem !important; }
+                .login-main-grid { padding-top: 0.25rem !important; padding-bottom: 0.25rem !important; gap: 0.75rem !important; align-items: center !important; }
+                .login-hero-desc, .login-hero-stats, .login-card-subtitle, .login-footer-wrap { display: none !important; }
+                .login-card-box { padding: 0.75rem 1rem !important; max-width: 34rem !important; }
+                .login-card-title { font-size: 1rem !important; line-height: 1.25 !important; }
+                .login-card-body { margin-top: 0.45rem !important; }
+                .login-form-stack { gap: 0.4rem !important; }
+                .login-form-stack > * + * { margin-top: 0.4rem !important; }
+                .login-remember-row { padding-top: 0 !important; }
+                .login-submit-row { padding-top: 0.15rem !important; }
+            }
+            @media (max-height: 540px) and (min-width: 520px) {
+                .login-fields-grid { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 0.625rem !important; }
+                .login-fields-grid > * + * { margin-top: 0 !important; }
+            }
+            @media (max-height: 540px) and (min-width: 760px) {
+                .login-main-grid { grid-template-columns: minmax(0, 1fr) minmax(24rem, 27rem) !important; gap: 1.25rem !important; }
+                .login-hero-section { order: 1 !important; }
+                .login-card-box { order: 2 !important; justify-self: end !important; }
             }
         </style>
     </head>
@@ -62,7 +74,7 @@
             <header data-login-nav class="relative z-10">
                 <div class="login-header-inner mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-5 pt-5 sm:px-8 lg:px-12">
                     <a href="{{ route('login') }}" class="inline-flex min-h-[2.75rem] items-center gap-3.5 rounded-lg">
-                        <span class="inline-flex items-center rounded-xl bg-white px-3.5 py-2 shadow-sm">
+                        <span class="login-logo-box inline-flex items-center rounded-xl bg-white px-3.5 py-2 shadow-sm">
                             <img src="/images/logo_pln.png"
                                  alt="Logo Resmi Institut Teknologi PLN"
                                  width="1024"
@@ -95,21 +107,32 @@
                 </div>
             </header>
 
-            {{-- Konten utama satu layar: Kartu autentikasi diprioritaskan di viewport kecil agar langsung terlihat --}}
+            {{-- Kartu autentikasi berada di urutan DOM pertama agar langsung terlihat di viewport kecil & urutan Tab logis --}}
             <main id="main-content" class="login-main-grid relative z-10 mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-6 px-4 py-4 sm:gap-8 sm:px-8 sm:py-6 lg:grid-cols-[minmax(0,1fr)_27.5rem] lg:gap-14 lg:px-12">
-                <section class="order-last min-w-0 max-w-2xl text-white lg:order-first" aria-labelledby="site-title">
+                <section id="login-card"
+                         data-login-card
+                         aria-labelledby="login-heading"
+                         class="login-card-box w-full max-w-md justify-self-center rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824] sm:p-8 lg:order-last lg:justify-self-end">
+                    <h2 id="login-heading" data-login-form-item class="login-card-title text-xl font-bold text-slate-950 dark:text-white">{{ $cardTitle }}</h2>
+                    <p data-login-form-item class="login-card-subtitle mt-1.5 text-sm leading-6 text-slate-600 dark:text-slate-300">{{ $cardSubtitle }}</p>
+                    <div data-login-form-item class="login-card-body mt-6">
+                        {{ $slot }}
+                    </div>
+                </section>
+
+                <section class="login-hero-section min-w-0 max-w-2xl text-white lg:order-first" aria-labelledby="site-title">
                     <p data-login-reveal class="font-mono text-xs font-semibold uppercase tracking-wider text-teal-300">
                         ISO 31000 · SK-6/DKU.MBU/10/2023 · Organisasi ITPLN 2026
                     </p>
                     <h1 id="site-title" data-login-reveal class="mt-2 break-words hyphens-none font-bold tracking-tight text-white sm:mt-3"
-                        style="font-size: clamp(1.45rem, 3vw, 2.75rem); line-height: 1.16;">
+                        style="font-size: clamp(1.35rem, 2.9vw, 2.75rem); line-height: 1.16;">
                         Kendali Eksposur &amp; Buku Unit Risiko Institusi
                     </h1>
-                    <p data-login-reveal class="mt-3 max-w-xl text-sm leading-6 text-slate-100 sm:mt-4 sm:text-base sm:leading-7">
+                    <p data-login-reveal class="login-hero-desc mt-3 max-w-xl text-sm leading-6 text-slate-100 sm:mt-4 sm:text-base sm:leading-7">
                         Sistem pencatatan <strong>Risk Register 1</strong> (SS/SK, RKA, RACI), <strong>Risk Register 2</strong> (Inherent, Existing Control, Residual, Treatment, After Mitigation), serta <strong>Monitoring &amp; Evidence</strong> dengan isolasi penuh antar-unit kerja.
                     </p>
 
-                    <dl data-login-reveal class="mt-5 grid grid-cols-1 overflow-hidden rounded-xl border border-white/20 sm:mt-7 sm:grid-cols-3"
+                    <dl data-login-reveal class="login-hero-stats mt-5 grid grid-cols-1 overflow-hidden rounded-xl border border-white/20 sm:mt-7 sm:grid-cols-3"
                         style="background-color: rgba(3, 10, 18, 0.74);">
                         <div class="border-b border-white/15 px-4 py-3 sm:border-b-0 sm:border-r sm:py-3.5">
                             <dt class="text-xs font-medium text-slate-200">Struktur 2026</dt>
@@ -125,21 +148,10 @@
                         </div>
                     </dl>
                 </section>
-
-                <section id="login-card"
-                         data-login-card
-                         aria-labelledby="login-heading"
-                         class="login-card-box order-first w-full max-w-md justify-self-center rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824] sm:p-8 lg:order-last lg:justify-self-end">
-                    <h2 id="login-heading" data-login-form-item class="login-card-title text-xl font-bold text-slate-950 dark:text-white">{{ $cardTitle }}</h2>
-                    <p data-login-form-item class="login-card-subtitle mt-1.5 text-sm leading-6 text-slate-600 dark:text-slate-300">{{ $cardSubtitle }}</p>
-                    <div data-login-form-item class="login-card-body mt-6">
-                        {{ $slot }}
-                    </div>
-                </section>
             </main>
 
             {{-- Bilah kaki ringkas dalam satu layar penuh --}}
-            <footer data-login-footer class="relative z-10">
+            <footer data-login-footer class="login-footer-wrap relative z-10">
                 <div class="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-5 pb-4 text-xs text-slate-200 sm:px-8 lg:px-12">
                     <span>Institut Teknologi PLN · Sistem Manajemen Risiko ISO 31000</span>
                     <span>Akses Buku Unit terisolasi per pimpinan unit kerja</span>

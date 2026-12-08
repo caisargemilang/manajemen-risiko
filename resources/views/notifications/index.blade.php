@@ -26,6 +26,8 @@
     </x-slot>
 
     <div x-data="{ deleteNotifModal: { open: false, title: '', url: '' } }"
+         @pageshow.window="deleteNotifModal.open = false"
+         @pagehide.window="deleteNotifModal.open = false"
          @keydown.escape.window="if (deleteNotifModal.open) deleteNotifModal.open = false"
          class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         @if (session('ok'))
@@ -172,34 +174,34 @@
         </section>
 
         {{-- Modal Konfirmasi Hapus Notifikasi (Admin) --}}
-        <div x-show="deleteNotifModal.open"
-             x-cloak
-             role="dialog"
-             aria-modal="true"
-             aria-labelledby="delete-notif-modal-title"
-             class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
-             @click.self="deleteNotifModal.open = false">
-            <div class="w-full max-w-md rounded-xl border border-slate-300 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824]">
-                <h2 id="delete-notif-modal-title" class="text-base font-bold text-slate-950 dark:text-white">
-                    Konfirmasi Hapus Notifikasi
-                </h2>
-                <p class="mt-2 text-xs leading-5 text-slate-700 dark:text-slate-300">
-                    Anda yakin ingin menghapus notifikasi ini secara permanen dari kotak masuk penerima?
-                </p>
-                <p class="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" x-text="deleteNotifModal.title"></p>
-                <div class="mt-5 flex flex-wrap justify-end gap-2">
-                    <button type="button" @click="deleteNotifModal.open = false" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                        Batalkan
-                    </button>
-                    <form method="POST" :action="deleteNotifModal.url">
-                        @csrf
-                        @method('DELETE')
-                        <button type="submit" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800">
-                            Ya, Hapus Notifikasi
+        <template x-if="deleteNotifModal.open">
+            <div role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="delete-notif-modal-title"
+                 class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
+                 @click.self="deleteNotifModal.open = false">
+                <div class="w-full max-w-md rounded-xl border border-slate-300 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824]">
+                    <h2 id="delete-notif-modal-title" class="text-base font-bold text-slate-950 dark:text-white">
+                        Konfirmasi Hapus Notifikasi
+                    </h2>
+                    <p class="mt-2 text-xs leading-5 text-slate-700 dark:text-slate-300">
+                        Anda yakin ingin menghapus notifikasi ini secara permanen dari kotak masuk penerima?
+                    </p>
+                    <p class="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" x-text="deleteNotifModal.title"></p>
+                    <div class="mt-5 flex flex-wrap justify-end gap-2">
+                        <button type="button" @click="deleteNotifModal.open = false" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                            Batalkan
                         </button>
-                    </form>
+                        <form method="POST" :action="deleteNotifModal.url">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800">
+                                Ya, Hapus Notifikasi
+                            </button>
+                        </form>
+                    </div>
                 </div>
             </div>
-        </div>
+        </template>
     </div>
 </x-app-layout>

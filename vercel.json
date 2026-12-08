@@ -42,7 +42,7 @@
         "CACHE_DRIVER": "array",
         "LOG_CHANNEL": "stderr",
         "MAIL_MAILER": "log",
-        "SESSION_DRIVER": "cookie",
+        "SESSION_DRIVER": "database",
         "EVIDENCE_DISK": "tmp"
     }
 }

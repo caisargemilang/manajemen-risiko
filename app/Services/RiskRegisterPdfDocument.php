@@ -14,7 +14,7 @@ class RiskRegisterPdfDocument
     private const MARGIN_BOTTOM = 28.0;
 
     /**
-     * Menghasilkan dokumen biner PDF 1.4 resmi (A4 Landscape) siap unduh tanpa dependensi biner eksternal.
+     * Menghasilkan dokumen biner PDF 1.4 resmi (A4 Landscape) siap unduh tanpa dependensi eksternal.
      *
      * @param  Collection<int, Risk>  $risks
      */
@@ -38,7 +38,7 @@ class RiskRegisterPdfDocument
         $avgResidual = $totalRisks > 0 ? round($sorted->avg('residual_score'), 1) : 0.0;
         $avgTarget = $totalRisks > 0 ? round($sorted->avg('target_score'), 1) : 0.0;
 
-        $logoImage = $this->loadLogoJpeg();
+        $logoImage = $this->loadLogoImage();
         $pages = [];
         $pageNum = 1;
         $stream = '';
@@ -49,7 +49,6 @@ class RiskRegisterPdfDocument
             $y = self::PAGE_HEIGHT - self::MARGIN_TOP;
             $usableW = self::PAGE_WIDTH - (self::MARGIN_X * 2);
 
-            // Header Kop Dokumen Korporat ITPLN
             $headerH = $isFirst ? 56.0 : 34.0;
             $topY = $y;
             $botY = $topY - $headerH;
@@ -58,7 +57,6 @@ class RiskRegisterPdfDocument
             $stream .= sprintf("%.2f %.2f %.2f %.2f re f\n", self::MARGIN_X, $botY, $usableW, $headerH);
 
             if ($isFirst && $logoImage !== null) {
-                // Kotak putih latar logo agar logo ITPLN tampil jelas
                 $boxX = self::MARGIN_X + 8;
                 $boxY = $botY + 8;
                 $boxW = 92.0;
@@ -88,7 +86,6 @@ class RiskRegisterPdfDocument
 
             $y = $botY - 8.0;
 
-            // Strip KPI Eksekutif pada halaman pertama
             if ($isFirst) {
                 $kpiH = 30.0;
                 $kpiBot = $y - $kpiH;
@@ -115,7 +112,6 @@ class RiskRegisterPdfDocument
                 $y = $kpiBot - 8.0;
             }
 
-            // Header Tabel Ledger Risk Register
             $stream .= $this->drawTableHeader($y);
             $y -= 22.0;
         };
@@ -201,14 +197,19 @@ class RiskRegisterPdfDocument
             }
         }
 
-        // Blok Tanda Tangan Pengesahan
-        $signH = 62.0;
-        if (($y - $signH - 12) < self::MARGIN_BOTTOM) {
+        // Tiga Peta Matriks Risiko 5x5 SK-6 + Blok Tanda Tangan Pengesahan
+        $matrixBlockH = 114.0;
+        $signH = 60.0;
+        $neededH = $matrixBlockH + $signH + 24.0;
+        if (($y - $neededH) < self::MARGIN_BOTTOM) {
             $finishPage();
             $startPage(false);
         }
 
-        $y -= 12.0;
+        $y -= 10.0;
+        $stream .= $this->drawThreeMatrices($sorted, $y, $matrixBlockH);
+        $y -= ($matrixBlockH + 10.0);
+
         $usableW = self::PAGE_WIDTH - (self::MARGIN_X * 2);
         $halfW = ($usableW - 14.0) / 2.0;
         $signBot = $y - $signH;
@@ -235,6 +236,125 @@ class RiskRegisterPdfDocument
         $finishPage();
 
         return $this->compilePdf($pages, $logoImage);
+    }
+
+    /**
+     * Menggambar tiga peta matriks risiko 5x5 SK-6 (Inherent, Residual, After Mitigation) berdampingan.
+     *
+     * @param  Collection<int, Risk>  $risks
+     */
+    private function drawThreeMatrices(Collection $risks, float $topY, float $blockH): string
+    {
+        $usableW = self::PAGE_WIDTH - (self::MARGIN_X * 2);
+        $gap = 10.0;
+        $cardW = ($usableW - ($gap * 2)) / 3.0;
+        $botY = $topY - $blockH;
+        $cmd = '';
+
+        $stages = [
+            ['1. PETA SCORE INHERENT RISK', 'li', 'ii'],
+            ['2. PETA SCORE RESIDUAL RISK', 'lr', 'ir'],
+            ['3. PETA SKOR RISK AFTER MITIGATION', 'target_likelihood', 'target_impact'],
+        ];
+
+        foreach ($stages as $sIdx => [$title, $lKey, $iKey]) {
+            $x0 = self::MARGIN_X + ($sIdx * ($cardW + $gap));
+            $cmd .= "1 1 1 rg\n";
+            $cmd .= sprintf("%.2f %.2f %.2f %.2f re f\n", $x0, $botY, $cardW, $blockH);
+            $cmd .= "0.580 0.639 0.722 RG 0.6 w\n";
+            $cmd .= sprintf("%.2f %.2f %.2f %.2f re S\n", $x0, $botY, $cardW, $blockH);
+
+            $cmd .= "0.031 0.227 0.322 rg\n";
+            $cmd .= $this->textCmd('F2', 6.8, $x0 + 6, $topY - 11.5, $title);
+            $cmd .= "0.745 0.071 0.235 rg\n";
+            $cmd .= $this->textCmd('F2', 5.8, $x0 + $cardW - 64, $topY - 11.5, '-- Batas Appetite');
+
+            $gridX = $x0 + 6;
+            $gridW = $cardW - 12;
+            $axisW = 24.0;
+            $cellW = ($gridW - $axisW) / 5.0;
+            $headH = 12.0;
+            $cellH = 16.0;
+            $gridTop = $topY - 16.0;
+
+            // Baris header kolom I=1..I=5
+            $cmd .= "0.945 0.961 0.976 rg\n";
+            $cmd .= sprintf("%.2f %.2f %.2f %.2f re f\n", $gridX, $gridTop - $headH, $gridW, $headH);
+            $cmd .= "0.580 0.639 0.722 RG 0.4 w\n";
+            $cmd .= sprintf("%.2f %.2f %.2f %.2f re S\n", $gridX, $gridTop - $headH, $axisW, $headH);
+            $cmd .= "0.059 0.090 0.165 rg\n";
+            $cmd .= $this->textCmd('F2', 5.8, $gridX + 4, $gridTop - 8.5, 'P\\I');
+
+            for ($imp = 1; $imp <= 5; $imp++) {
+                $cx = $gridX + $axisW + (($imp - 1) * $cellW);
+                $cmd .= "0.580 0.639 0.722 RG 0.4 w\n";
+                $cmd .= sprintf("%.2f %.2f %.2f %.2f re S\n", $cx, $gridTop - $headH, $cellW, $headH);
+                $cmd .= "0.059 0.090 0.165 rg\n";
+                $cmd .= $this->textCmd('F2', 5.8, $cx + ($cellW / 2) - 6, $gridTop - 8.5, 'I=' . $imp);
+            }
+
+            // 5 baris P=5..P=1
+            for ($rowIdx = 0; $rowIdx < 5; $rowIdx++) {
+                $prob = 5 - $rowIdx;
+                $cyBot = $gridTop - $headH - (($rowIdx + 1) * $cellH);
+
+                $cmd .= "0.945 0.961 0.976 rg\n";
+                $cmd .= sprintf("%.2f %.2f %.2f %.2f re f\n", $gridX, $cyBot, $axisW, $cellH);
+                $cmd .= "0.580 0.639 0.722 RG 0.4 w\n";
+                $cmd .= sprintf("%.2f %.2f %.2f %.2f re S\n", $gridX, $cyBot, $axisW, $cellH);
+                $cmd .= "0.059 0.090 0.165 rg\n";
+                $cmd .= $this->textCmd('F2', 5.8, $gridX + 4, $cyBot + 5.5, 'P=' . $prob);
+
+                for ($imp = 1; $imp <= 5; $imp++) {
+                    $cx = $gridX + $axisW + (($imp - 1) * $cellW);
+                    $sc = $prob * $imp;
+                    $mCode = Risk::matrixCode($prob, $imp);
+                    $edges = Risk::appetiteBoundaryEdges($prob, $imp);
+                    $cnt = $risks->filter(fn (Risk $item) => (int) $item->$lKey === $prob && (int) $item->$iKey === $imp)->count();
+
+                    [$bgRgb, $fgRgb] = $this->scorePdfColors($sc);
+                    $cmd .= $bgRgb . " rg\n";
+                    $cmd .= sprintf("%.2f %.2f %.2f %.2f re f\n", $cx, $cyBot, $cellW, $cellH);
+                    $cmd .= "0.580 0.639 0.722 RG 0.35 w\n";
+                    $cmd .= sprintf("%.2f %.2f %.2f %.2f re S\n", $cx, $cyBot, $cellW, $cellH);
+
+                    if ($edges['top'] || $edges['right']) {
+                        $cmd .= "q 0.745 0.071 0.235 RG 1.1 w [2 1.2] 0 d\n";
+                        if ($edges['top']) {
+                            $cmd .= sprintf("%.2f %.2f m %.2f %.2f l S\n", $cx, $cyBot + $cellH, $cx + $cellW, $cyBot + $cellH);
+                        }
+                        if ($edges['right']) {
+                            $cmd .= sprintf("%.2f %.2f m %.2f %.2f l S\n", $cx + $cellW, $cyBot, $cx + $cellW, $cyBot + $cellH);
+                        }
+                        $cmd .= "Q\n";
+                    }
+
+                    $cmd .= $fgRgb . " rg\n";
+                    $cmd .= $this->textCmd('F2', 5.6, $cx + 3.0, $cyBot + 9.2, $mCode . ' ' . $sc);
+                    $cmd .= $this->textCmd($cnt > 0 ? 'F2' : 'F1', 5.3, $cx + 3.0, $cyBot + 2.5, $cnt > 0 ? $cnt . ' item' : '-');
+                }
+            }
+        }
+
+        return $cmd;
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function scorePdfColors(int $score): array
+    {
+        if ($score <= 4) {
+            return ['0.863 0.988 0.906', '0.078 0.325 0.176'];
+        }
+        if ($score <= 9) {
+            return ['0.996 0.976 0.765', '0.259 0.125 0.024'];
+        }
+        if ($score <= 15) {
+            return ['1.000 0.929 0.835', '0.486 0.176 0.071'];
+        }
+
+        return ['0.996 0.886 0.886', '0.498 0.114 0.114'];
     }
 
     /**
@@ -279,12 +399,11 @@ class RiskRegisterPdfDocument
 
     /**
      * @param  array<int, string>  $pageStreams
-     * @param  array{data: string, width: int, height: int}|null  $logoImage
+     * @param  array{type: string, data: string, width: int, height: int, palette?: string, palette_max?: int, bits?: int, colors?: int}|null  $logoImage
      */
     private function compilePdf(array $pageStreams, ?array $logoImage): string
     {
         $objects = [];
-        // 1: Catalog, 2: Pages, 3: Font Helvetica, 4: Font Helvetica-Bold
         $objects[1] = '';
         $objects[2] = '';
         $objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
@@ -293,14 +412,50 @@ class RiskRegisterPdfDocument
         $nextId = 5;
         $logoObjId = null;
         if ($logoImage !== null) {
-            $logoObjId = $nextId++;
-            $objects[$logoObjId] = sprintf(
-                "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream",
-                $logoImage['width'],
-                $logoImage['height'],
-                strlen($logoImage['data']),
-                $logoImage['data']
-            );
+            if ($logoImage['type'] === 'jpeg') {
+                $logoObjId = $nextId++;
+                $objects[$logoObjId] = sprintf(
+                    "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n%s\nendstream",
+                    $logoImage['width'],
+                    $logoImage['height'],
+                    strlen($logoImage['data']),
+                    $logoImage['data']
+                );
+            } elseif ($logoImage['type'] === 'png_indexed') {
+                $paletteObjId = $nextId++;
+                $paletteData = $logoImage['palette'] ?? '';
+                $objects[$paletteObjId] = sprintf(
+                    "<< /Length %d >>\nstream\n%s\nendstream",
+                    strlen($paletteData),
+                    $paletteData
+                );
+
+                $logoObjId = $nextId++;
+                $objects[$logoObjId] = sprintf(
+                    "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace [/Indexed /DeviceRGB %d %d 0 R] /BitsPerComponent %d /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent %d /Columns %d >> /Length %d >>\nstream\n%s\nendstream",
+                    $logoImage['width'],
+                    $logoImage['height'],
+                    (int) ($logoImage['palette_max'] ?? 255),
+                    $paletteObjId,
+                    (int) ($logoImage['bits'] ?? 8),
+                    (int) ($logoImage['bits'] ?? 8),
+                    $logoImage['width'],
+                    strlen($logoImage['data']),
+                    $logoImage['data']
+                );
+            } elseif ($logoImage['type'] === 'png_rgb') {
+                $logoObjId = $nextId++;
+                $objects[$logoObjId] = sprintf(
+                    "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceRGB /BitsPerComponent %d /Filter /FlateDecode /DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent %d /Columns %d >> /Length %d >>\nstream\n%s\nendstream",
+                    $logoImage['width'],
+                    $logoImage['height'],
+                    (int) ($logoImage['bits'] ?? 8),
+                    (int) ($logoImage['bits'] ?? 8),
+                    $logoImage['width'],
+                    strlen($logoImage['data']),
+                    $logoImage['data']
+                );
+            }
         }
 
         $pageObjIds = [];
@@ -352,12 +507,34 @@ class RiskRegisterPdfDocument
     }
 
     /**
-     * @return array{data: string, width: int, height: int}|null
+     * Memuat logo ITPLN melalui parser PNG murni PHP terlebih dulu agar berjalan identik di Vercel tanpa GD,
+     * dengan fallback GD JPEG bila format logo berubah.
+     *
+     * @return array{type: string, data: string, width: int, height: int, palette?: string, palette_max?: int, bits?: int}|null
      */
-    private function loadLogoJpeg(): ?array
+    public function loadLogoImage(bool $allowGd = true): ?array
     {
-        $path = public_path('images/logo_pln.png');
-        if (! is_file($path) || ! function_exists('imagecreatefrompng') || ! function_exists('imagejpeg')) {
+        $candidates = [
+            public_path('images/logo_pln.png'),
+            base_path('public/images/logo_pln.png'),
+        ];
+        $path = null;
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate)) {
+                $path = $candidate;
+                break;
+            }
+        }
+        if ($path === null) {
+            return null;
+        }
+
+        $purePng = $this->parsePngNative($path);
+        if ($purePng !== null) {
+            return $purePng;
+        }
+
+        if (! $allowGd || ! function_exists('imagecreatefrompng') || ! function_exists('imagejpeg')) {
             return null;
         }
 
@@ -384,7 +561,100 @@ class RiskRegisterPdfDocument
             return null;
         }
 
-        return ['data' => $jpeg, 'width' => $w, 'height' => $h];
+        return ['type' => 'jpeg', 'data' => $jpeg, 'width' => $w, 'height' => $h];
+    }
+
+    /**
+     * Membaca berkas PNG non-interlaced (Indexed ColorType 3 / RGB ColorType 2) secara murni PHP
+     * sehingga stream IDAT dapat langsung disematkan ke XObject PDF tanpa ekstensi GD.
+     *
+     * @return array{type: string, data: string, width: int, height: int, palette?: string, palette_max?: int, bits?: int}|null
+     */
+    private function parsePngNative(string $path): ?array
+    {
+        $raw = @file_get_contents($path);
+        if (! is_string($raw) || strlen($raw) < 33 || ! str_starts_with($raw, "\x89PNG\r\n\x1A\n")) {
+            return null;
+        }
+
+        $pos = 8;
+        $len = strlen($raw);
+        $width = 0;
+        $height = 0;
+        $bits = 8;
+        $colorType = -1;
+        $interlace = 0;
+        $plte = '';
+        $trns = '';
+        $idat = '';
+
+        while ($pos + 12 <= $len) {
+            $chunkLen = unpack('N', substr($raw, $pos, 4))[1];
+            $chunkType = substr($raw, $pos + 4, 4);
+            $chunkData = substr($raw, $pos + 8, $chunkLen);
+            $pos += 12 + $chunkLen;
+
+            if ($chunkType === 'IHDR' && $chunkLen >= 13) {
+                $ihdr = unpack('Nwidth/Nheight/Cbits/Ccolor/Ccomp/Cfilter/Cinterlace', $chunkData);
+                $width = (int) $ihdr['width'];
+                $height = (int) $ihdr['height'];
+                $bits = (int) $ihdr['bits'];
+                $colorType = (int) $ihdr['color'];
+                $interlace = (int) $ihdr['interlace'];
+            } elseif ($chunkType === 'PLTE') {
+                $plte = $chunkData;
+            } elseif ($chunkType === 'tRNS') {
+                $trns = $chunkData;
+            } elseif ($chunkType === 'IDAT') {
+                $idat .= $chunkData;
+            } elseif ($chunkType === 'IEND') {
+                break;
+            }
+        }
+
+        if ($width <= 0 || $height <= 0 || $interlace !== 0 || $idat === '') {
+            return null;
+        }
+
+        if ($colorType === 3 && $plte !== '' && strlen($plte) % 3 === 0) {
+            $numColors = intdiv(strlen($plte), 3);
+            $blendedPalette = '';
+            $trnsLen = strlen($trns);
+            for ($i = 0; $i < $numColors; $i++) {
+                $r = ord($plte[$i * 3]);
+                $g = ord($plte[$i * 3 + 1]);
+                $b = ord($plte[$i * 3 + 2]);
+                $a = $i < $trnsLen ? ord($trns[$i]) : 255;
+                if ($a < 255) {
+                    $r = (int) round((($r * $a) + (255 * (255 - $a))) / 255);
+                    $g = (int) round((($g * $a) + (255 * (255 - $a))) / 255);
+                    $b = (int) round((($b * $a) + (255 * (255 - $a))) / 255);
+                }
+                $blendedPalette .= chr($r) . chr($g) . chr($b);
+            }
+
+            return [
+                'type' => 'png_indexed',
+                'data' => $idat,
+                'width' => $width,
+                'height' => $height,
+                'bits' => $bits,
+                'palette' => $blendedPalette,
+                'palette_max' => max(0, $numColors - 1),
+            ];
+        }
+
+        if ($colorType === 2 && $bits === 8) {
+            return [
+                'type' => 'png_rgb',
+                'data' => $idat,
+                'width' => $width,
+                'height' => $height,
+                'bits' => $bits,
+            ];
+        }
+
+        return null;
     }
 
     private function textCmd(string $font, float $size, float $x, float $y, string $text): string

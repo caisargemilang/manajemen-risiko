@@ -182,7 +182,9 @@
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <a href="{{ route('risks.pdf.download', array_merge(request()->except('preview'), ['period_year' => $docYear])) }}" class="inline-flex min-h-[2.75rem] items-center gap-2 rounded-md border border-white/40 bg-white px-4 py-2 text-xs font-bold text-[#083A52] hover:bg-slate-100">
+                <a href="{{ route('risks.pdf.download', array_merge(request()->except(['preview', 'autoprint']), ['period_year' => $docYear])) }}"
+                   download="report-risk-register-itpln-{{ $docYear }}.pdf"
+                   class="inline-flex min-h-[2.75rem] items-center gap-2 rounded-md border border-white/40 bg-white px-4 py-2 text-xs font-bold text-[#083A52] hover:bg-slate-100">
                     <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
                     <span>Unduh File PDF (.pdf)</span>
                 </a>

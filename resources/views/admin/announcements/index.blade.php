@@ -11,6 +11,8 @@
     </x-slot>
 
     <div x-data="{ deleteModal: { open: false, title: '', url: '' } }"
+         @pageshow.window="deleteModal.open = false"
+         @pagehide.window="deleteModal.open = false"
          @keydown.escape.window="if (deleteModal.open) deleteModal.open = false"
          class="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         @if (session('ok'))
@@ -130,38 +132,38 @@
         </section>
 
         {{-- Modal Konfirmasi Hapus Pengumuman --}}
-        <div x-show="deleteModal.open"
-             x-cloak
-             role="dialog"
-             aria-modal="true"
-             aria-labelledby="delete-ann-modal-title"
-             class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
-             @click.self="deleteModal.open = false">
-            <div class="w-full max-w-md rounded-xl border border-slate-300 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824]">
-                <h2 id="delete-ann-modal-title" class="text-base font-bold text-slate-950 dark:text-white">
-                    Konfirmasi Hapus Pengumuman
-                </h2>
-                <p class="mt-2 text-xs leading-5 text-slate-700 dark:text-slate-300">
-                    Anda yakin ingin menghapus pengumuman berikut secara permanen?
-                </p>
-                <p class="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" x-text="deleteModal.title"></p>
+        <template x-if="deleteModal.open">
+            <div role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="delete-ann-modal-title"
+                 class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px]"
+                 @click.self="deleteModal.open = false">
+                <div class="w-full max-w-md rounded-xl border border-slate-300 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824]">
+                    <h2 id="delete-ann-modal-title" class="text-base font-bold text-slate-950 dark:text-white">
+                        Konfirmasi Hapus Pengumuman
+                    </h2>
+                    <p class="mt-2 text-xs leading-5 text-slate-700 dark:text-slate-300">
+                        Anda yakin ingin menghapus pengumuman berikut secara permanen?
+                    </p>
+                    <p class="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" x-text="deleteModal.title"></p>
 
-                <div class="mt-5 flex flex-wrap justify-end gap-2">
-                    <button type="button"
-                            @click="deleteModal.open = false"
-                            class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                        Batalkan
-                    </button>
-                    <form method="POST" :action="deleteModal.url">
-                        @csrf
-                        @method('DELETE')
-                        <button type="submit"
-                                class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800">
-                            Ya, Hapus Pengumuman
+                    <div class="mt-5 flex flex-wrap justify-end gap-2">
+                        <button type="button"
+                                @click="deleteModal.open = false"
+                                class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                            Batalkan
                         </button>
-                    </form>
+                        <form method="POST" :action="deleteModal.url">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit"
+                                    class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800">
+                                Ya, Hapus Pengumuman
+                            </button>
+                        </form>
+                    </div>
                 </div>
             </div>
-        </div>
+        </template>
     </div>
 </x-app-layout>

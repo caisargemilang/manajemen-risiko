@@ -1,46 +1,15 @@
 import './bootstrap';
 import Alpine from 'alpinejs';
-import Lenis from 'lenis';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 
 window.Alpine = Alpine;
 gsap.registerPlugin(ScrollTrigger);
 
-let lenisInstance = null;
-
 const initCorporateMotion = () => {
     const mm = gsap.matchMedia();
 
     mm.add('(prefers-reduced-motion: no-preference)', () => {
-        lenisInstance = new Lenis({
-            duration: 0.9,
-            easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
-            smoothWheel: true,
-            syncTouch: false,
-        });
-
-        lenisInstance.on('scroll', ScrollTrigger.update);
-
-        const rafCallback = (time) => {
-            lenisInstance?.raf(time * 1000);
-        };
-        gsap.ticker.add(rafCallback);
-        gsap.ticker.lagSmoothing(0);
-
-        document.addEventListener('click', (event) => {
-            const anchor = event.target instanceof Element ? event.target.closest('a[href^="#"]') : null;
-            if (!anchor || !lenisInstance) return;
-            const targetId = anchor.getAttribute('href');
-            if (!targetId || targetId === '#') return;
-            const targetEl = document.querySelector(targetId);
-            if (targetEl) {
-                event.preventDefault();
-                lenisInstance.scrollTo(targetEl, { offset: -80, duration: 0.9 });
-                targetEl.focus({ preventScroll: true });
-            }
-        });
-
         const progressRail = document.querySelector('[data-scroll-progress]');
         if (progressRail) {
             gsap.fromTo(
@@ -61,153 +30,19 @@ const initCorporateMotion = () => {
 
         const loginStage = document.querySelector('[data-login-stage]');
         if (loginStage) {
-            const loginTl = gsap.timeline({ defaults: { ease: 'power3.out' } });
             const parallaxImg = loginStage.querySelector('[data-login-parallax]');
-            const loginNav = document.querySelector('[data-login-nav]');
-            const heroReveals = loginStage.querySelectorAll('[data-login-reveal]');
-            const loginCard = loginStage.querySelector('[data-login-card]');
-            const formItems = loginStage.querySelectorAll('[data-login-form-item]');
-            const loginFooter = loginStage.querySelector('[data-login-footer]');
-
-            if (parallaxImg) {
-                loginTl.fromTo(
-                    parallaxImg,
-                    { scale: 1.06 },
-                    { scale: 1.0, duration: 1.05, ease: 'power2.out' },
-                    0
-                );
-
-                if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
-                    const xTo = gsap.quickTo(parallaxImg, 'x', { duration: 0.7, ease: 'power3.out' });
-                    const yTo = gsap.quickTo(parallaxImg, 'y', { duration: 0.7, ease: 'power3.out' });
-                    const onPointerMove = (event) => {
-                        const nx = (event.clientX / window.innerWidth) - 0.5;
-                        const ny = (event.clientY / window.innerHeight) - 0.5;
-                        xTo(nx * -12);
-                        yTo(ny * -8);
-                    };
-                    loginStage.addEventListener('pointermove', onPointerMove, { passive: true });
-                }
-            }
-
-            if (loginNav) {
-                loginTl.fromTo(
-                    loginNav,
-                    { autoAlpha: 0, y: -10 },
-                    { autoAlpha: 1, y: 0, duration: 0.42, clearProps: 'transform' },
-                    0
-                );
-            }
-
-            if (heroReveals.length) {
-                loginTl.fromTo(
-                    heroReveals,
-                    { autoAlpha: 0, y: 16 },
-                    { autoAlpha: 1, y: 0, duration: 0.5, stagger: 0.07, clearProps: 'transform' },
-                    0.06
-                );
-            }
-
-            if (loginCard) {
-                loginTl.fromTo(
-                    loginCard,
-                    { autoAlpha: 0, y: 20 },
-                    { autoAlpha: 1, y: 0, duration: 0.54, clearProps: 'transform' },
-                    0.12
-                );
-            }
-
-            if (formItems.length) {
-                loginTl.fromTo(
-                    formItems,
-                    { autoAlpha: 0, y: 10 },
-                    { autoAlpha: 1, y: 0, duration: 0.38, stagger: 0.05, clearProps: 'transform' },
-                    0.2
-                );
-            }
-
-            if (loginFooter) {
-                loginTl.fromTo(
-                    loginFooter,
-                    { autoAlpha: 0 },
-                    { autoAlpha: 1, duration: 0.4 },
-                    0.24
-                );
+            if (parallaxImg && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+                const xTo = gsap.quickTo(parallaxImg, 'x', { duration: 0.7, ease: 'power3.out' });
+                const yTo = gsap.quickTo(parallaxImg, 'y', { duration: 0.7, ease: 'power3.out' });
+                const onPointerMove = (event) => {
+                    const nx = (event.clientX / window.innerWidth) - 0.5;
+                    const ny = (event.clientY / window.innerHeight) - 0.5;
+                    xTo(nx * -10);
+                    yTo(ny * -6);
+                };
+                loginStage.addEventListener('pointermove', onPointerMove, { passive: true });
             }
         }
-
-        gsap.utils.toArray('[data-corp-masthead]').forEach((el) => {
-            gsap.fromTo(
-                el,
-                { autoAlpha: 0, y: 12 },
-                { autoAlpha: 1, y: 0, duration: 0.48, ease: 'power3.out', clearProps: 'transform' }
-            );
-        });
-
-        gsap.utils.toArray('[data-corp-section]').forEach((section) => {
-            gsap.fromTo(
-                section,
-                { autoAlpha: 0, y: 18 },
-                {
-                    autoAlpha: 1,
-                    y: 0,
-                    duration: 0.55,
-                    ease: 'power3.out',
-                    clearProps: 'transform',
-                    scrollTrigger: {
-                        trigger: section,
-                        start: 'top 88%',
-                        once: true,
-                    },
-                }
-            );
-        });
-
-        gsap.utils.toArray('[data-corp-stagger]').forEach((group) => {
-            const items = group.querySelectorAll('[data-corp-item]');
-            if (!items.length) return;
-
-            gsap.fromTo(
-                items,
-                { autoAlpha: 0, y: 12 },
-                {
-                    autoAlpha: 1,
-                    y: 0,
-                    duration: 0.42,
-                    stagger: 0.06,
-                    ease: 'power2.out',
-                    clearProps: 'transform',
-                    scrollTrigger: {
-                        trigger: group,
-                        start: 'top 90%',
-                        once: true,
-                    },
-                }
-            );
-        });
-
-        gsap.utils.toArray('[data-corp-bar]').forEach((bar) => {
-            gsap.fromTo(
-                bar,
-                { scaleX: 0, transformOrigin: 'left center' },
-                {
-                    scaleX: 1,
-                    duration: 0.68,
-                    ease: 'power2.out',
-                    scrollTrigger: {
-                        trigger: bar,
-                        start: 'top 92%',
-                        once: true,
-                    },
-                }
-            );
-        });
-
-        return () => {
-            gsap.ticker.remove(rafCallback);
-            lenisInstance?.destroy();
-            lenisInstance = null;
-        };
     });
 };
 
@@ -480,6 +315,10 @@ Alpine.data('riskWizard', (config = {}) => ({
     saving: false,
 
     init() {
+        window.addEventListener('pageshow', () => {
+            this.saving = false;
+        });
+
         if (!this.ssCode && this.objectivesCatalog.length > 0) {
             this.ssCode = this.objectivesCatalog[0].ss_code || 'SS 01';
         }
@@ -728,6 +567,44 @@ Alpine.data('riskWizard', (config = {}) => ({
         delete this.serverErrors[name];
     },
 
+    resetFeedback() {
+        this.fieldErrors = {};
+        this.stepError = '';
+        this.saving = false;
+    },
+
+    checkEvidenceFile(fileInput) {
+        if (!(fileInput instanceof HTMLInputElement) || !fileInput.files || fileInput.files.length === 0) {
+            this.clearError('evidence_file');
+            return true;
+        }
+        const file = fileInput.files[0];
+        const maxBytes = 5 * 1024 * 1024;
+        const allowed = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'];
+        const parts = String(file.name || '').split('.');
+        const ext = parts.length > 1 ? parts.pop().toLowerCase() : '';
+
+        if (!ext || !allowed.includes(ext)) {
+            this.fieldErrors.evidence_file = 'Berkas bukti dokumen harus berformat: pdf, doc, docx, xls, xlsx, jpg, jpeg, png. Ukuran maksimal 5 MB.';
+            return false;
+        }
+        if (file.size <= 0) {
+            this.fieldErrors.evidence_file = 'Berkas bukti dokumen kosong (0 byte). Unggah berkas yang berisi data valid.';
+            return false;
+        }
+        if (file.size > maxBytes) {
+            this.fieldErrors.evidence_file = 'Ukuran berkas bukti dokumen melebihi batas maksimal 5 MB. Format yang diterima: pdf, doc, docx, xls, xlsx, jpg, jpeg, png.';
+            return false;
+        }
+        this.clearError('evidence_file');
+        return true;
+    },
+
+    validateEvidenceInput(event) {
+        const ok = this.checkEvidenceFile(event?.target);
+        this.stepError = ok ? '' : (this.fieldErrors.evidence_file || '');
+    },
+
     canGoTo(step) {
         return this.showAllSteps || step <= this.furthestStep;
     },
@@ -786,6 +663,12 @@ Alpine.data('riskWizard', (config = {}) => ({
                 stepElement.querySelector('[name="due"]')?.focus();
                 return false;
             }
+            const evInput = stepElement.querySelector('[name="evidence_file"]');
+            if (evInput && !this.checkEvidenceFile(evInput)) {
+                this.stepError = this.fieldErrors.evidence_file || '';
+                evInput.focus();
+                return false;
+            }
         }
 
         if (step === 4 && (this.lt > this.effectiveLr() || this.it > this.effectiveIr())) {
@@ -819,6 +702,14 @@ Alpine.data('riskWizard', (config = {}) => ({
             return;
         }
         this.syncAutoSkipResidual();
+
+        const evInput = this.$root.querySelector('[name="evidence_file"]');
+        if (evInput && !this.checkEvidenceFile(evInput)) {
+            this.currentStep = 3;
+            this.stepError = this.fieldErrors.evidence_file || '';
+            this.$nextTick(() => evInput.focus());
+            return;
+        }
 
         if (this.showAllSteps) {
             for (let s = 1; s <= 4; s++) {

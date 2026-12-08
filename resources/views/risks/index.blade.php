@@ -102,6 +102,7 @@
                     <span>Unduh CSV</span>
                 </a>
                 <a href="{{ route('risks.pdf.download', array_merge(request()->query(), ['period_year' => $selectedPeriod->year])) }}"
+                   download="report-risk-register-itpln-{{ $selectedPeriod->year }}.pdf"
                    class="inline-flex min-h-[2.75rem] items-center gap-1.5 rounded-md border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-900 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
                     <svg class="h-4 w-4 text-rose-700 dark:text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
                     <span>Unduh PDF (.pdf)</span>
@@ -122,6 +123,8 @@
          }"
          x-init="if (window.location.hash === '#form-risiko') { mainTab = 'register'; formOpen = true; }"
          @hashchange.window="if (window.location.hash === '#form-risiko') { mainTab = 'register'; formOpen = true; }"
+         @pageshow.window="deleteModal.open = false"
+         @pagehide.window="deleteModal.open = false"
          @keydown.escape.window="if (deleteModal.open) deleteModal.open = false"
          class="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
 
@@ -338,8 +341,8 @@
                                         Batalkan
                                     </a>
                                 @else
-                                    <button type="button" @click="formOpen = false" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200">
-                                        Tutup Formulir
+                                    <button type="button" @click="resetFeedback(); formOpen = false" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200">
+                                        Batalkan
                                     </button>
                                 @endif
                             </div>
@@ -892,8 +895,9 @@
                                             <label for="f_evidence_file" class="block text-sm font-semibold text-slate-800 dark:text-slate-200">
                                                 19. Unggah Dokumen Pendukung / Evidence (Opsional pada Tahap Perencanaan)
                                             </label>
-                                            <input id="f_evidence_file" type="file" name="evidence_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" class="mt-1 block min-h-[2.75rem] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                            <input id="f_evidence_file" type="file" name="evidence_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" @change="validateEvidenceInput($event)" class="mt-1 block min-h-[2.75rem] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                             <p class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Format yang diterima: PDF, DOC, DOCX, XLS, XLSX, JPG, PNG · Ukuran maksimal 5 MB.</p>
+                                            <span x-cloak x-show="errorFor('evidence_file')" x-text="errorFor('evidence_file')" role="alert" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                             @if ($editingRisk?->evidence_path)
                                                 <div class="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
                                                     <span class="text-slate-600 dark:text-slate-300">Berkas saat ini: <strong>{{ $editingRisk->evidence_original_name ?: basename($editingRisk->evidence_path) }}</strong></span>
@@ -1645,41 +1649,41 @@
         </div>
 
         {{-- Modal Konfirmasi Hapus Risiko (Aksesibel, Pengganti confirm() Native) --}}
-        <div x-show="deleteModal.open"
-             x-cloak
-             role="dialog"
-             aria-modal="true"
-             aria-labelledby="delete-risk-modal-title"
-             class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px] print:hidden"
-             @click.self="deleteModal.open = false">
-            <div class="w-full max-w-md rounded-xl border border-slate-300 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824]">
-                <h2 id="delete-risk-modal-title" class="text-base font-bold text-slate-950 dark:text-white">
-                    Konfirmasi Hapus Entri Risiko
-                </h2>
-                <p class="mt-2 text-xs leading-5 text-slate-700 dark:text-slate-300">
-                    Anda yakin ingin menghapus entri risiko <strong class="font-mono text-slate-950 dark:text-white" x-text="deleteModal.code"></strong> secara permanen dari Buku Unit?
-                </p>
-                <p x-show="deleteModal.event" class="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200" x-text="deleteModal.event"></p>
-                <p class="mt-2 text-[11px] text-rose-800 dark:text-rose-300">
-                    Tindakan ini menghapus data risiko beserta butir mitigasi dan riwayat monitoringnya.
-                </p>
+        <template x-if="deleteModal.open">
+            <div role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="delete-risk-modal-title"
+                 class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[1px] print:hidden"
+                 @click.self="deleteModal.open = false">
+                <div class="w-full max-w-md rounded-xl border border-slate-300 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-[#0F1824]">
+                    <h2 id="delete-risk-modal-title" class="text-base font-bold text-slate-950 dark:text-white">
+                        Konfirmasi Hapus Entri Risiko
+                    </h2>
+                    <p class="mt-2 text-xs leading-5 text-slate-700 dark:text-slate-300">
+                        Anda yakin ingin menghapus entri risiko <strong class="font-mono text-slate-950 dark:text-white" x-text="deleteModal.code"></strong> secara permanen dari Buku Unit?
+                    </p>
+                    <p x-show="deleteModal.event" class="mt-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200" x-text="deleteModal.event"></p>
+                    <p class="mt-2 text-[11px] text-rose-800 dark:text-rose-300">
+                        Tindakan ini menghapus data risiko beserta butir mitigasi dan riwayat monitoringnya.
+                    </p>
 
-                <div class="mt-5 flex flex-wrap justify-end gap-2">
-                    <button type="button"
-                            @click="deleteModal.open = false"
-                            class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                        Batalkan
-                    </button>
-                    <form method="POST" :action="deleteModal.url">
-                        @csrf
-                        @method('DELETE')
-                        <button type="submit"
-                                class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800">
-                            Ya, Hapus Risiko
+                    <div class="mt-5 flex flex-wrap justify-end gap-2">
+                        <button type="button"
+                                @click="deleteModal.open = false"
+                                class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                            Batalkan
                         </button>
-                    </form>
+                        <form method="POST" :action="deleteModal.url">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit"
+                                    class="inline-flex min-h-[2.75rem] items-center justify-center rounded-md bg-rose-700 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-800">
+                                Ya, Hapus Risiko
+                            </button>
+                        </form>
+                    </div>
                 </div>
             </div>
-        </div>
+        </template>
     </div>
 </x-app-layout>

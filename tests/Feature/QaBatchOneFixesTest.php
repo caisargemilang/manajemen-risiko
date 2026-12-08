@@ -520,12 +520,136 @@ class QaBatchOneFixesTest extends TestCase
         auth()->logout();
         $this->get('/login')
             ->assertOk()
-            ->assertSee('max-height: 520px', false)
+            ->assertSee('max-height: 540px', false)
             ->assertSee('autocomplete="email"', false);
 
         $this->actingAs($admin)
             ->get(route('admin.risk-units.index'))
             ->assertOk()
             ->assertSee('Tertaut akun/risiko');
+    }
+
+    public function test_batch4_wizard_pdf_upload_invalid_file_feedback_pure_png_pdf_and_compact_login(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake(config('filesystems.evidence_disk', 'public'));
+        $admin = $this->createAdmin();
+        [$bpsrUser, $bpsr] = $this->createUnitUser('BPSR');
+        $cat = RiskCategory::where('code', 'KR-01')->firstOrFail();
+
+        $basePayload = [
+            'period_year' => 2026,
+            'risk_unit_id' => $bpsr->id,
+            'ss_code' => 'SS 01',
+            'sk_code' => 'SS01-SK01',
+            'objective_code' => 'SS01-SK01',
+            'objective' => 'Peningkatan mutu layanan akademik dan operasional',
+            'kpi_indicator' => 'Ketercapaian target layanan >= 95%',
+            'work_program' => 'Program Kerja RKA Penguatan Layanan BPSR 2026',
+            'event' => 'Risiko Uji Upload Wizard PDF Minimal Batch 4',
+            'risk_category_id' => $cat->id,
+            'cause' => 'Ketidaklengkapan dokumen pendukung',
+            'source' => 'Internal',
+            'impact_desc' => 'Proses validasi tertunda',
+            'owner' => 'Kepala Bagian BPSR',
+            'related_unit' => 'Internal Unit Sendiri',
+            'raci_r' => 'Staf BPSR',
+            'raci_a' => 'Kepala Bagian BPSR',
+            'raci_c' => 'Admin Risiko',
+            'raci_i' => 'Rektorat',
+            'li' => 3,
+            'ii' => 3,
+            'control_availability' => 'Ada (Formal)',
+            'control_adequacy' => 'Memadai',
+            'control_execution' => 100,
+            'control' => 'SOP pemeriksaan dokumen berkala',
+            'lr' => 2,
+            'ir' => 2,
+            'option' => 'Reducing',
+            'action' => 'Penerapan checklist verifikasi dokumen',
+            'pic' => 'Kepala Bagian BPSR',
+            'start_date' => '2026-01-15',
+            'due' => '2026-12-15',
+            'monitoring_media' => 'Laporan Triwulan',
+            'monitoring_frequency' => 'Triwulan',
+            'status' => Risk::STATUS_NOT_STARTED,
+            'lt' => 1,
+            'it' => 2,
+        ];
+
+        // BUG-4A: .txt dan .exe yang disamarkan menjadi .pdf ditolak tegas dengan pesan Indonesia
+        $txtFile = \Illuminate\Http\UploadedFile::fake()->createWithContent('catatan.txt', 'Ini file teks biasa bukan bukti.');
+        $this->actingAs($bpsrUser)
+            ->post(route('risks.store'), array_merge($basePayload, ['evidence_file' => $txtFile]))
+            ->assertRedirect()
+            ->assertSessionHasErrors(['evidence_file']);
+
+        $fakeExePdf = \Illuminate\Http\UploadedFile::fake()->createWithContent('disguised.pdf', "MZ\x90\x00\x03\x00\x00\x00payload");
+        $this->actingAs($bpsrUser)
+            ->post(route('risks.store'), array_merge($basePayload, ['evidence_file' => $fakeExePdf]))
+            ->assertRedirect()
+            ->assertSessionHasErrors(['evidence_file']);
+
+        $this->assertSame(0, Risk::where('event', 'Risiko Uji Upload Wizard PDF Minimal Batch 4')->count());
+
+        // BUG-4A: PDF minimal 193-byte standar (%PDF-1.4) diterima, tersimpan di DB cadangan, dan dapat diunduh walau berkas disk dihapus
+        $minimalPdf = "%PDF-1.4\n1 0 obj<<>>endobj\n2 0 obj<< /Type /Catalog /Pages 3 0 R >>endobj\n3 0 obj<< /Type /Pages /Kids [4 0 R] /Count 1 >>endobj\n4 0 obj<< /Type /Page /Parent 3 0 R /MediaBox [0 0 200 200] >>endobj\n%%EOF\n";
+        $pdfUpload = \Illuminate\Http\UploadedFile::fake()->createWithContent('QA4_Bukti_Test.pdf', $minimalPdf);
+
+        $this->actingAs($bpsrUser)
+            ->post(route('risks.store'), array_merge($basePayload, ['evidence_file' => $pdfUpload]))
+            ->assertRedirect()
+            ->assertSessionHas('ok');
+
+        $savedRisk = Risk::where('event', 'Risiko Uji Upload Wizard PDF Minimal Batch 4')->firstOrFail();
+        $this->assertSame('QA4_Bukti_Test.pdf', $savedRisk->evidence_original_name);
+        $this->assertDatabaseHas('stored_evidences', ['disk_path' => $savedRisk->evidence_path]);
+
+        // Simulasikan cold-start serverless Vercel (/tmp hilang): unduhan tetap berhasil dari stored_evidences
+        \Illuminate\Support\Facades\Storage::disk(config('filesystems.evidence_disk', 'public'))->delete($savedRisk->evidence_path);
+        $dl = $this->actingAs($bpsrUser)->get(route('risks.evidence.download', ['risk' => $savedRisk]))->assertOk();
+        $this->assertSame($minimalPdf, $dl->getContent());
+
+        // m8: Generator PDF biner menanamkan logo PNG murni PHP tanpa GD + 3 peta matriks 5x5 (> 30 KB walau 0 entri)
+        $pdfService = app(\App\Services\RiskRegisterPdfDocument::class);
+        $pureLogo = $pdfService->loadLogoImage(false);
+        $this->assertNotNull($pureLogo);
+        $this->assertSame('png_indexed', $pureLogo['type']);
+        $this->assertSame(1024, $pureLogo['width']);
+
+        $emptyPdf = $pdfService->generate(collect(), 2026, 'Konsolidasi Seluruh Unit Kerja ITPLN (2026)', true);
+        $this->assertStringStartsWith('%PDF-1.4', $emptyPdf);
+        $this->assertStringEndsWith('%%EOF', $emptyPdf);
+        $this->assertGreaterThan(30000, strlen($emptyPdf));
+        $this->assertStringContainsString('/Indexed /DeviceRGB', $emptyPdf);
+
+        // Halaman cetak PDF tidak lagi otomatis memblokir tab dengan setTimeout window.print()
+        $printHtml = $this->actingAs($admin)->get(route('risks.pdf'))->assertOk();
+        $printHtml->assertSee('download="report-risk-register-itpln-2026.pdf"', false)
+            ->assertDontSee('setTimeout(function () { window.print(); }', false);
+
+        // BUG-4C: Seluruh modal konfirmasi hapus dibungkus <template x-if> agar tidak tertinggal di DOM
+        $this->actingAs($bpsrUser)->get(route('risks.index'))
+            ->assertOk()
+            ->assertSee('<template x-if="deleteModal.open">', false)
+            ->assertSee('errorFor(\'evidence_file\')', false);
+        $this->actingAs($admin)->get(route('admin.announcements.index'))
+            ->assertOk()
+            ->assertSee('<template x-if="deleteModal.open">', false);
+        $this->actingAs($admin)->get(route('admin.governance.index'))
+            ->assertOk()
+            ->assertSee('<template x-if="deleteModal.open">', false);
+        $this->actingAs($admin)->get(route('admin.risk-units.index'))
+            ->assertOk()
+            ->assertSee('<template x-if="deleteModal.open">', false);
+        $this->actingAs($admin)->get(route('notifications.index'))
+            ->assertOk()
+            ->assertSee('<template x-if="deleteNotifModal.open">', false);
+
+        // m9: Kartu login berada di urutan DOM pertama sebelum hero dan memakai aturan layar pendek 540px
+        auth()->logout();
+        $loginHtml = (string) $this->get('/login')->assertOk()->getContent();
+        $this->assertStringContainsString('login-fields-grid', $loginHtml);
+        $this->assertStringContainsString('max-height: 540px', $loginHtml);
+        $this->assertLessThan(strpos($loginHtml, 'id="site-title"'), strpos($loginHtml, 'id="login-card"'));
     }
 }

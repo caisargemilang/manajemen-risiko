@@ -5,6 +5,18 @@
 @layer base {
     html {
         font-variant-numeric: tabular-nums;
+        scroll-padding-top: 5.5rem;
+    }
+
+    a[href],
+    button,
+    select,
+    input,
+    textarea,
+    summary,
+    tr,
+    article {
+        scroll-margin-top: 5.5rem;
     }
 
     a[href],
@@ -34,23 +46,6 @@
     .dark :focus-visible {
         outline-color: #2dd4bf;
     }
-}
-
-html.lenis,
-html.lenis body {
-    height: auto;
-}
-
-.lenis.lenis-smooth {
-    scroll-behavior: auto !important;
-}
-
-.lenis.lenis-smooth [data-lenis-prevent] {
-    overscroll-behavior: contain;
-}
-
-.lenis.lenis-stopped {
-    overflow: hidden;
 }
 
 [x-cloak] {

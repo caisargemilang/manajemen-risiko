@@ -37,7 +37,7 @@ Sistem ini adalah ruang kendali tata kelola risiko korporasi kampus energi Insti
 ## Motif Identitas & Tujuan Gerak (MOTION 2)
 
 1. **Transisi Masuk Halus pada Layar Login (`/login`)**: Foto gedung kampus ITPLN berlapiskan gradien gelap terukur (`>= 6.88:1` terhadap teks), plakat logo putih di kiri atas, ringkasan 3 pilar Struktur 2026 di kiri, dan kartu autentikasi di kanan dalam satu layar penuh (`100dvh`).
-2. **Lenis Smooth Scroll & GSAP ScrollTrigger Satu Arah (`once: true`)**: Guliran halaman tenang, bilah progres baca tipis di tepi atas layar, dan otomatis nonaktif saat `prefers-reduced-motion: reduce`.
+2. **Guliran Native Presisi dengan Bilah Progres Baca (`scroll-padding-top: 5.5rem`)**: Guliran native browser tanpa pembajakan wheel agar setiap kontrol baris di tabel panjang langsung dapat diklik tanpa jeda serta bebas tertutup bilah utilitas atas yang melekat (`sticky`), dengan bilah progres baca tipis yang nonaktif otomatis saat `prefers-reduced-motion: reduce`.
 3. **Visualisasi SVG Panah Trajektori pada Matriks 5x5**: Memplot secara interaktif perpindahan eksposur dari `Titik 1 (Inherent)` ke `Titik 2 (Residual)` hingga `Titik 3 (Skor Risk After Mitigation)`.
 
 ## Alasan Satu Baris untuk Setiap Keputusan Utama (R-31)

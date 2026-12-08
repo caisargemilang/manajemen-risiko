@@ -11,11 +11,13 @@ use App\Models\RiskMitigationAction;
 use App\Models\RiskObjective;
 use App\Models\RiskPeriod;
 use App\Models\RiskUnit;
+use App\Models\StoredEvidence;
 use App\Models\SystemNotification;
 use App\Models\UnlockRequest;
 use App\Models\User;
 use App\Services\RiskRegisterPdfDocument;
 use App\Services\RiskRegisterSpreadsheet;
+use App\Support\EvidenceUploadValidator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -283,7 +285,11 @@ class RiskController extends Controller
 
                 if ($idx === 0 && $request->hasFile('evidence_file')) {
                     $file = $request->file('evidence_file');
-                    $created->evidence_path = $file->store('evidences/' . $created->id, config('filesystems.evidence_disk', 'public'));
+                    $created->evidence_path = StoredEvidence::storeUploadedFile(
+                        $file,
+                        'evidences/' . $created->id,
+                        config('filesystems.evidence_disk', 'public')
+                    );
                     $created->evidence_original_name = $file->getClientOriginalName();
                     $created->save();
                 }
@@ -371,8 +377,16 @@ class RiskController extends Controller
 
             if ($request->hasFile('evidence_file')) {
                 $file = $request->file('evidence_file');
-                $risk->evidence_path = $file->store('evidences/' . $risk->id, config('filesystems.evidence_disk', 'public'));
+                $oldPath = $risk->evidence_path;
+                $risk->evidence_path = StoredEvidence::storeUploadedFile(
+                    $file,
+                    'evidences/' . $risk->id,
+                    config('filesystems.evidence_disk', 'public')
+                );
                 $risk->evidence_original_name = $file->getClientOriginalName();
+                if ($oldPath && $oldPath !== $risk->evidence_path) {
+                    StoredEvidence::removeByPath($oldPath);
+                }
             }
 
             // Bagian C.1: Pertahankan catatan koreksi Admin sebelumnya secara permanen (last_admin_note)
@@ -446,22 +460,36 @@ class RiskController extends Controller
             ]);
         }
 
-        $validated = $request->validate([
+        $monValidator = Validator::make($request->all(), [
             'status' => ['required', Rule::in(Risk::EXECUTION_STATUSES)],
             'realization_pct' => ['required', 'integer', 'between:0,100'],
             'next_review_date' => ['nullable', 'date'],
             'monitoring_note' => ['nullable', 'string', 'max:2000'],
             'approved_by_name' => ['nullable', 'string', 'max:255'],
             'approved_at' => ['nullable', 'date'],
-            'evidence_file' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png', 'max:5120'],
             'actions' => ['nullable', 'array'],
             'actions.*.id' => ['nullable', 'integer'],
             'actions.*.actual_months' => ['nullable', 'array'],
             'actions.*.actual_months.*' => ['integer', 'between:1,12'],
             'actions.*.realization_pct' => ['nullable', 'integer', 'between:0,100'],
             'actions.*.monitoring_note' => ['nullable', 'string', 'max:1000'],
-            'actions.*.evidence_file' => ['nullable', 'file', 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png', 'max:5120'],
         ]);
+
+        $monValidator->after(function ($v) use ($request): void {
+            $mainErr = EvidenceUploadValidator::validateFromRequest($request, 'evidence_file');
+            if ($mainErr !== null) {
+                $v->errors()->add('evidence_file', $mainErr);
+            }
+
+            foreach ((array) $request->input('actions', []) as $idx => $_row) {
+                $actErr = EvidenceUploadValidator::validateFromRequest($request, "actions.$idx.evidence_file");
+                if ($actErr !== null) {
+                    $v->errors()->add("actions.$idx.evidence_file", $actErr);
+                }
+            }
+        });
+
+        $validated = $monValidator->validate();
 
         $beforeSnapshot = $risk->toArray();
         $uploadedActionDocs = [];
@@ -469,9 +497,17 @@ class RiskController extends Controller
         DB::transaction(function () use ($request, $risk, $validated, $beforeSnapshot, $user, &$uploadedActionDocs): void {
             if ($request->hasFile('evidence_file')) {
                 $file = $request->file('evidence_file');
-                $storedPath = $file->store('evidences/' . $risk->id, config('filesystems.evidence_disk', 'public'));
+                $oldPath = $risk->evidence_path;
+                $storedPath = StoredEvidence::storeUploadedFile(
+                    $file,
+                    'evidences/' . $risk->id,
+                    config('filesystems.evidence_disk', 'public')
+                );
                 $risk->evidence_path = $storedPath;
                 $risk->evidence_original_name = $file->getClientOriginalName();
+                if ($oldPath && $oldPath !== $storedPath) {
+                    StoredEvidence::removeByPath($oldPath);
+                }
             }
 
             if (! empty($validated['actions'])) {
@@ -495,8 +531,16 @@ class RiskController extends Controller
                     }
                     if ($request->hasFile("actions.$idx.evidence_file")) {
                         $aFile = $request->file("actions.$idx.evidence_file");
-                        $actionModel->evidence_path = $aFile->store('evidences/' . $risk->id, config('filesystems.evidence_disk', 'public'));
+                        $oldActionPath = $actionModel->evidence_path;
+                        $actionModel->evidence_path = StoredEvidence::storeUploadedFile(
+                            $aFile,
+                            'evidences/' . $risk->id,
+                            config('filesystems.evidence_disk', 'public')
+                        );
                         $actionModel->evidence_original_name = $aFile->getClientOriginalName();
+                        if ($oldActionPath && $oldActionPath !== $actionModel->evidence_path) {
+                            StoredEvidence::removeByPath($oldActionPath);
+                        }
                         $uploadedActionDocs[] = [
                             'field' => 'action_evidence_' . $actionModel->sort_order,
                             'label' => 'Bukti Dokumen Butir #' . $actionModel->sort_order,
@@ -546,7 +590,7 @@ class RiskController extends Controller
             ->with('ok', 'Laporan monitoring & bukti pelaksanaan untuk ' . $risk->code . ' berhasil disimpan.');
     }
 
-    public function downloadEvidence(Request $request, Risk $risk, ?RiskMitigationAction $action = null): StreamedResponse
+    public function downloadEvidence(Request $request, Risk $risk, ?RiskMitigationAction $action = null): StreamedResponse|Response
     {
         $user = $request->user();
         abort_unless($user->isAdmin() || $this->userOwnsRisk($user, $risk), 403);
@@ -555,13 +599,28 @@ class RiskController extends Controller
         $name = $action ? $action->evidence_original_name : $risk->evidence_original_name;
 
         $disk = config('filesystems.evidence_disk', 'public');
-        abort_if(! $path || ! Storage::disk($disk)->exists($path), 404, 'Berkas bukti pelaksanaan tidak ditemukan.');
+        if ($path && Storage::disk($disk)->exists($path)) {
+            if ($request->boolean('view')) {
+                return Storage::disk($disk)->response($path, $name ?: basename($path));
+            }
 
-        if ($request->boolean('view')) {
-            return Storage::disk($disk)->response($path, $name ?: basename($path));
+            return Storage::disk($disk)->download($path, $name ?: basename($path));
         }
 
-        return Storage::disk($disk)->download($path, $name ?: basename($path));
+        $stored = StoredEvidence::findByPath($path);
+        abort_if(! $stored, 404, 'Berkas bukti pelaksanaan tidak ditemukan.');
+
+        $binary = base64_decode($stored->content_base64, true);
+        abort_if($binary === false, 404, 'Berkas bukti pelaksanaan tidak dapat dibaca.');
+
+        $safeFilename = str_replace(['"', "\r", "\n"], '', $name ?: $stored->original_name ?: basename((string) $path));
+        $disposition = $request->boolean('view') ? 'inline' : 'attachment';
+
+        return response($binary, 200, [
+            'Content-Type' => $stored->mime_type ?: 'application/octet-stream',
+            'Content-Disposition' => $disposition . '; filename="' . $safeFilename . '"',
+            'Cache-Control' => 'private, no-store, max-age=0',
+        ]);
     }
 
     public function review(Request $request, Risk $risk): RedirectResponse
@@ -993,13 +1052,12 @@ class RiskController extends Controller
             'status.required' => 'Status keseluruhan risiko wajib dipilih.',
         ]);
 
-        if ($request->hasFile('evidence_file')) {
-            $request->validate([
-                'evidence_file' => ['file', 'mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png', 'max:5120'],
-            ]);
-        }
+        $validator->after(function ($validator) use ($data, $request): void {
+            $evidenceError = EvidenceUploadValidator::validateFromRequest($request, 'evidence_file');
+            if ($evidenceError !== null) {
+                $validator->errors()->add('evidence_file', $evidenceError);
+            }
 
-        $validator->after(function ($validator) use ($data): void {
             $li = $data['li'] ?? null;
             $ii = $data['ii'] ?? null;
             $lr = $data['lr'] ?? null;
@@ -1084,7 +1142,17 @@ class RiskController extends Controller
         $code = $risk->code;
         $event = $risk->event;
         $unitId = $risk->risk_unit_id;
+        $evidencePaths = collect([$risk->evidence_path])
+            ->merge($risk->mitigationActions()->pluck('evidence_path'))
+            ->filter()
+            ->unique()
+            ->all();
+
         $risk->delete();
+
+        foreach ($evidencePaths as $evPath) {
+            StoredEvidence::removeByPath($evPath);
+        }
 
         AdminActivityLog::record(
             action: 'risk_deleted',
@@ -1168,7 +1236,7 @@ class RiskController extends Controller
             'scopeLabel' => $isAdmin
                 ? 'Konsolidasi Seluruh Unit Kerja ITPLN (' . $period->year . ')'
                 : ($request->user()->riskUnit?->name ?? $request->user()->name),
-            'autoPrint' => ! $request->boolean('preview'),
+            'autoPrint' => $request->boolean('autoprint'),
         ]);
     }
 
