@@ -43,6 +43,7 @@
         "LOG_CHANNEL": "stderr",
         "MAIL_MAILER": "log",
         "SESSION_DRIVER": "database",
+        "SESSION_LIFETIME": "480",
         "EVIDENCE_DISK": "tmp"
     }
 }

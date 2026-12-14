@@ -195,6 +195,11 @@ class Risk extends Model
         return $this->hasMany(RiskMitigationAction::class)->orderBy('sort_order');
     }
 
+    public function documents(): HasMany
+    {
+        return $this->hasMany(RiskDocument::class)->latest('id');
+    }
+
     public function histories(): HasMany
     {
         return $this->hasMany(RiskHistory::class)->latest();
@@ -460,7 +465,15 @@ class Risk extends Model
 
     public function hasAnyEvidence(): bool
     {
-        return filled($this->evidence_path) || filled($this->evidence_url);
+        if (filled($this->evidence_path) || filled($this->evidence_url)) {
+            return true;
+        }
+
+        if ($this->relationLoaded('documents')) {
+            return $this->documents->isNotEmpty();
+        }
+
+        return false;
     }
 
     public function ssDropdownLabel(): string

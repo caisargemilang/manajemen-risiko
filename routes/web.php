@@ -20,6 +20,13 @@ Route::get('/', function () {
         : redirect()->route('login');
 })->middleware('no.cache');
 
+Route::get('/csrf-token', function () {
+    return response()->json([
+        'token' => csrf_token(),
+        'refreshed_at' => now()->timezone('Asia/Jakarta')->format('H:i:s') . ' WIB',
+    ]);
+})->middleware('no.cache')->name('csrf.token');
+
 Route::get('/notifications/poll', [NotificationController::class, 'poll'])
     ->middleware('no.cache')
     ->name('notifications.poll');
@@ -48,6 +55,11 @@ Route::middleware(['auth', 'password.change', 'no.cache'])->group(function () {
     Route::post('/unlock-requests', [RiskController::class, 'requestUnlock'])->name('unlock-requests.store');
 
     Route::get('/documents', [DocumentController::class, 'index'])->name('documents.index');
+    Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
+    Route::get('/documents/items/{document}', [DocumentController::class, 'download'])->name('documents.download');
+    Route::delete('/documents/items/{document}', [DocumentController::class, 'destroyDocument'])->name('documents.items.destroy');
+    Route::delete('/documents/risks/{risk}/{kind}', [DocumentController::class, 'destroyPrimary'])->whereIn('kind', ['file', 'url'])->name('documents.primary.destroy');
+    Route::delete('/documents/mitigations/{action}/{kind}', [DocumentController::class, 'destroyMitigation'])->whereIn('kind', ['file', 'url'])->name('documents.mitigations.destroy');
     Route::get('/posts', [DocumentController::class, 'posts'])->name('posts.index');
 
     Route::get('/risks-export', [RiskController::class, 'export'])->name('risks.export');
@@ -91,6 +103,7 @@ Route::middleware(['auth', 'password.change', 'no.cache'])->group(function () {
             Route::post('/periods', [AdminGovernanceController::class, 'storePeriod'])->name('periods.store');
             Route::put('/periods/{period}', [AdminGovernanceController::class, 'updatePeriod'])->name('periods.update');
             Route::post('/periods/{period}/toggle', [AdminGovernanceController::class, 'togglePeriodStatus'])->name('periods.toggle');
+            Route::delete('/periods/{period}', [AdminGovernanceController::class, 'destroyPeriod'])->name('periods.destroy');
             Route::post('/unlock-requests/{unlockRequest}/review', [AdminGovernanceController::class, 'reviewUnlockRequest'])->name('unlock-requests.review');
 
             Route::post('/categories', [AdminGovernanceController::class, 'storeCategory'])->name('categories.store');

@@ -145,6 +145,7 @@ class RiskController extends Controller
             'signature' => $freshness['signature'],
             'total_risks' => $freshness['total_risks'],
             'period_year' => (int) $selectedPeriod->year,
+            'checked_at' => now()->timezone('Asia/Jakarta')->format('d/m/Y H:i:s') . ' WIB',
         ]);
     }
 
@@ -184,7 +185,7 @@ class RiskController extends Controller
         $fingerprint = implode('|', [
             'u:' . $user->id,
             'p:' . $selectedPeriod->id,
-            'po:' . ($selectedPeriod->is_open ? '1' : '0'),
+            'po:' . ($selectedPeriod->isOpen() ? '1' : '0'),
             'pp:' . ($selectedPeriod->active_phase ?? ''),
             'pq:' . ($selectedPeriod->active_quarter ?? ''),
             'pu:' . (string) $selectedPeriod->updated_at,
@@ -1568,6 +1569,7 @@ class RiskController extends Controller
         $unitId = $risk->risk_unit_id;
         $evidencePaths = collect([$risk->evidence_path])
             ->merge($risk->mitigationActions()->pluck('evidence_path'))
+            ->merge($risk->documents()->pluck('file_path'))
             ->filter()
             ->unique()
             ->all();
@@ -1714,6 +1716,7 @@ class RiskController extends Controller
 
             foreach ($risks as $r) {
                 $docNames = collect([$r->evidence_original_name, $r->evidence_url])
+                    ->merge($r->documents->map(fn ($d) => $d->displayName()))
                     ->merge($r->mitigationActions->pluck('evidence_original_name'))
                     ->merge($r->mitigationActions->pluck('evidence_url'))
                     ->filter()
@@ -1776,7 +1779,7 @@ class RiskController extends Controller
     private function riskQueryForCurrentUser(Request $request, RiskPeriod $period): Builder
     {
         $user = $request->user();
-        $query = Risk::with(['user', 'reviewer', 'riskUnit', 'riskCategory', 'riskObjective', 'mitigationActions', 'histories.actor'])
+        $query = Risk::with(['user', 'reviewer', 'riskUnit', 'riskCategory', 'riskObjective', 'mitigationActions', 'documents', 'histories.actor'])
             ->where(function (Builder $q) use ($period) {
                 $q->where('risk_period_id', $period->id)
                     ->orWhereNull('risk_period_id');

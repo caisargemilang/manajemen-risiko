@@ -148,6 +148,48 @@ class AdminGovernanceController extends Controller
             ->with('ok', 'Periode ' . $period->year . ' kini berstatus ' . ($nextStatus === 'open' ? 'DIBUKA (Open).' : 'DIKUNCI (Closed).'));
     }
 
+    public function destroyPeriod(RiskPeriod $period): RedirectResponse
+    {
+        if ($period->risks()->exists()) {
+            return redirect()->route('admin.governance.index', ['tab' => 'periods'])
+                ->withErrors(['period_delete' => 'Periode ' . $period->year . ' tidak dapat dihapus karena masih memiliki entri risiko. Gunakan tombol Kunci/Arsip jika ingin menutup sesi.']);
+        }
+
+        if ($period->is_active) {
+            return redirect()->route('admin.governance.index', ['tab' => 'periods'])
+                ->withErrors(['period_delete' => 'Periode ' . $period->year . ' merupakan Periode Default aktif sehingga tidak dapat dihapus. Pindahkan status Default ke periode lain terlebih dahulu.']);
+        }
+
+        if (RiskPeriod::count() <= 1) {
+            return redirect()->route('admin.governance.index', ['tab' => 'periods'])
+                ->withErrors(['period_delete' => 'Minimal satu periode tahunan harus tetap tersedia di sistem.']);
+        }
+
+        if ($period->isOpen() && RiskPeriod::where('status', RiskPeriod::STATUS_OPEN)->count() <= 1) {
+            return redirect()->route('admin.governance.index', ['tab' => 'periods'])
+                ->withErrors(['period_delete' => 'Periode ' . $period->year . ' adalah satu-satunya periode berstatus OPEN. Buka periode lain terlebih dahulu sebelum menghapusnya.']);
+        }
+
+        $year = $period->year;
+        $name = $period->name;
+
+        DB::transaction(function () use ($period): void {
+            UnlockRequest::where('risk_period_id', $period->id)->delete();
+            $period->delete();
+        });
+
+        AdminActivityLog::record(
+            action: 'period_deleted',
+            entityType: 'period',
+            entityCode: (string) $year,
+            note: 'Periode kosong ' . $year . ' (' . $name . ') dihapus permanen oleh Admin.',
+            statusLabel: 'DIHAPUS'
+        );
+
+        return redirect()->route('admin.governance.index', ['tab' => 'periods'])
+            ->with('ok', 'Periode kosong ' . $year . ' (' . $name . ') berhasil dihapus permanen.');
+    }
+
     public function reviewUnlockRequest(Request $request, UnlockRequest $unlockRequest): RedirectResponse
     {
         $data = $request->validate([

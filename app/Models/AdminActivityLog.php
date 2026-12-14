@@ -78,6 +78,7 @@ class AdminActivityLog extends Model
             'period_created' => 'Periode Tahun Dibuka',
             'period_updated' => 'Pengaturan Periode Diperbarui',
             'period_toggled' => 'Status Sesi Periode Diubah',
+            'period_deleted' => 'Periode Kosong Dihapus Permanen',
             'unlock_reviewed' => 'Permohonan Buka Kunci Ditinjau',
             'announcement_created' => 'Pengumuman / Post Diterbitkan',
             'announcement_toggled' => 'Status Pengumuman Diubah',

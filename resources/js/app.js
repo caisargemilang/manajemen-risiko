@@ -107,16 +107,91 @@ const initCrossTabMutationSync = () => {
     }
 };
 
+let lastCsrfSyncAt = Date.now();
+
+const applyCsrfTokenToDom = (token) => {
+    if (!token || typeof token !== 'string') return;
+    const meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta) {
+        meta.setAttribute('content', token);
+    }
+    document.querySelectorAll('input[name="_token"]').forEach((input) => {
+        if (input instanceof HTMLInputElement) {
+            input.value = token;
+        }
+    });
+    if (window.axios?.defaults?.headers?.common) {
+        window.axios.defaults.headers.common['X-CSRF-TOKEN'] = token;
+    }
+};
+
+const refreshPageCsrfTokens = async (timeoutMs = 2500) => {
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+        const res = await window.fetch(`/csrf-token?_ts=${Date.now()}`, {
+            headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin',
+            cache: 'no-store',
+            signal: controller ? controller.signal : undefined,
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (data?.token) {
+            applyCsrfTokenToDom(data.token);
+            lastCsrfSyncAt = Date.now();
+            return true;
+        }
+    } catch (_) {
+        // Biarkan token yang ada bila jaringan sedang lambat.
+    } finally {
+        if (timer) window.clearTimeout(timer);
+    }
+    return false;
+};
+
+const initCsrfTokenSync = () => {
+    const syncIfNeeded = (force = false) => {
+        if (!force && Date.now() - lastCsrfSyncAt < 15000) return;
+        if (document.visibilityState === 'hidden') return;
+        refreshPageCsrfTokens();
+    };
+
+    window.addEventListener('pageshow', (event) => {
+        if (event.persisted || Date.now() - lastCsrfSyncAt > 5000) {
+            syncIfNeeded(true);
+        }
+    });
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            syncIfNeeded(true);
+        }
+    });
+
+    window.addEventListener('focus', () => {
+        syncIfNeeded(false);
+    });
+
+    window.setInterval(() => {
+        if (document.visibilityState === 'visible') {
+            syncIfNeeded(true);
+        }
+    }, 600000);
+};
+
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', () => {
         initIndonesianValidation();
         initCorporateMotion();
         initCrossTabMutationSync();
+        initCsrfTokenSync();
     }, { once: true });
 } else {
     initIndonesianValidation();
     initCorporateMotion();
     initCrossTabMutationSync();
+    initCsrfTokenSync();
 }
 
 Alpine.data('themeSwitch', () => ({
@@ -138,20 +213,31 @@ Alpine.data('loginForm', () => ({
     showPassword: false,
     capsLock: false,
     init() {
-        window.addEventListener('pageshow', () => {
+        window.addEventListener('pageshow', (event) => {
             this.submitting = false;
             if (this.submitTimer) {
                 window.clearTimeout(this.submitTimer);
                 this.submitTimer = null;
             }
+            if (event.persisted) {
+                refreshPageCsrfTokens(2000);
+            }
         });
     },
-    handleSubmit(event) {
+    async handleSubmit(event) {
         const form = event?.target;
-        if (form instanceof HTMLFormElement && !form.checkValidity()) {
+        if (!(form instanceof HTMLFormElement)) {
+            return;
+        }
+        if (this.submitting) {
+            event.preventDefault();
+            return;
+        }
+        if (!form.checkValidity()) {
             this.submitting = false;
             return;
         }
+        event.preventDefault();
         this.submitting = true;
         if (this.submitTimer) {
             window.clearTimeout(this.submitTimer);
@@ -159,6 +245,9 @@ Alpine.data('loginForm', () => ({
         this.submitTimer = window.setTimeout(() => {
             this.submitting = false;
         }, 12000);
+
+        await refreshPageCsrfTokens(2000);
+        form.submit();
     },
     checkCapsLock(event) {
         if (event && typeof event.getModifierState === 'function') {
@@ -170,6 +259,7 @@ Alpine.data('loginForm', () => ({
 Alpine.data('dashboardFreshness', (config = {}) => ({
     url: config.url || '',
     signature: String(config.signature || ''),
+    lastUpdatedAt: config.initialCheckedAt || '',
     staleNotice: false,
     navigating: false,
     checking: false,
@@ -198,15 +288,23 @@ Alpine.data('dashboardFreshness', (config = {}) => ({
 
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible' && !this.navigating) {
-                this.check(false);
+                this.check(true);
             }
         });
 
         window.addEventListener('focus', () => {
             if (document.visibilityState === 'visible' && !this.navigating) {
-                this.check(false);
+                this.check(true);
             }
         });
+
+        const checkOnResumeActivity = () => {
+            if (!this.navigating && document.visibilityState === 'visible' && Date.now() - this.lastCheckAt > 10000) {
+                this.check(true);
+            }
+        };
+        window.addEventListener('pointerdown', checkOnResumeActivity, { passive: true });
+        window.addEventListener('keydown', checkOnResumeActivity, { passive: true });
 
         window.addEventListener('storage', (event) => {
             if (event.key === 'itpln_risk_data_version' && !this.navigating) {
@@ -231,7 +329,7 @@ Alpine.data('dashboardFreshness', (config = {}) => ({
             if (!this.navigating && document.visibilityState === 'visible') {
                 this.check(false);
             }
-        }, 30000);
+        }, 15000);
     },
     stop() {
         this.navigating = true;
@@ -271,7 +369,14 @@ Alpine.data('dashboardFreshness', (config = {}) => ({
         this.stop();
         window.location.reload();
     },
-    async check(force = false) {
+    async manualRefresh() {
+        if (this.staleNotice) {
+            this.reloadNow();
+            return;
+        }
+        await this.check(true, true);
+    },
+    async check(force = false, allowReloadEvenIfInteracting = false) {
         if (this.navigating || this.checking || !this.url) return;
         const now = Date.now();
         if (!force && now - this.lastCheckAt < 1500) return;
@@ -283,7 +388,8 @@ Alpine.data('dashboardFreshness', (config = {}) => ({
                 this.controller.abort();
             }
             this.controller = new AbortController();
-            const res = await window.fetch(this.url, {
+            const sep = this.url.includes('?') ? '&' : '?';
+            const res = await window.fetch(`${this.url}${sep}_ts=${Date.now()}`, {
                 headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                 credentials: 'same-origin',
                 cache: 'no-store',
@@ -298,6 +404,10 @@ Alpine.data('dashboardFreshness', (config = {}) => ({
             const payload = await res.json();
             if (this.navigating || !payload?.signature) return;
 
+            if (payload.checked_at) {
+                this.lastUpdatedAt = payload.checked_at;
+            }
+
             if (payload.signature !== this.signature) {
                 let recentlyReloaded = false;
                 try {
@@ -307,7 +417,7 @@ Alpine.data('dashboardFreshness', (config = {}) => ({
                     recentlyReloaded = false;
                 }
 
-                if (recentlyReloaded || this.isUserInteracting()) {
+                if (!allowReloadEvenIfInteracting && (recentlyReloaded || this.isUserInteracting())) {
                     this.staleNotice = true;
                 } else {
                     this.reloadNow(payload.signature);

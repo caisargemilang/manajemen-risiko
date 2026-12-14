@@ -1595,6 +1595,25 @@
                                                         <dd><a href="{{ $r->evidence_url }}" target="_blank" rel="noopener noreferrer" class="break-all font-semibold text-[#0F766E] underline dark:text-teal-300">{{ $r->evidence_url }}</a></dd>
                                                     </div>
                                                 @endif
+                                                @if ($r->documents->isNotEmpty())
+                                                    <div>
+                                                        <dt class="font-bold text-slate-900 dark:text-white">Dokumen / Tautan Tambahan ({{ $r->documents->count() }}):</dt>
+                                                        <dd class="mt-1 space-y-1">
+                                                            @foreach ($r->documents as $extraDoc)
+                                                                <div class="flex flex-wrap items-center gap-2">
+                                                                    @if ($extraDoc->isLink())
+                                                                        <a href="{{ $extraDoc->external_url }}" target="_blank" rel="noopener noreferrer" class="break-all font-semibold text-[#0F766E] underline dark:text-teal-300">{{ $extraDoc->label ?: $extraDoc->external_url }}</a>
+                                                                    @else
+                                                                        <a href="{{ route('documents.download', ['document' => $extraDoc, 'view' => 1]) }}" target="_blank" rel="noopener" class="font-semibold text-[#0F766E] underline dark:text-teal-300">{{ $extraDoc->displayName() }}</a>
+                                                                        @if ($extraDoc->label)
+                                                                            <span class="text-[11px] text-slate-600 dark:text-slate-400">({{ $extraDoc->label }})</span>
+                                                                        @endif
+                                                                    @endif
+                                                                </div>
+                                                            @endforeach
+                                                        </dd>
+                                                    </div>
+                                                @endif
                                                 <div><dt class="font-bold text-slate-900 dark:text-white">21. Pengesahan Unit:</dt><dd>{{ $r->approved_by_name ?: '-' }}@if ($r->approved_at) ({{ $r->approved_at->format('d/m/Y') }})@endif</dd></div>
                                             </dl>
                                         </details>
