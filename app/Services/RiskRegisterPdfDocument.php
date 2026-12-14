@@ -147,7 +147,7 @@ class RiskRegisterPdfDocument
                     (string) ($idx + 1),
                     $r->code . "\n" . $r->category_code,
                     ($r->riskUnit?->code ?: '-') . ' - ' . ($r->riskUnit?->name ?? '-') . "\n8A: " . ($r->owner ?: '-'),
-                    ($r->ss_code ?: 'SS 01') . ' / ' . ($r->sk_code ?: $r->objective_code ?: '-') . "\n" . $r->event,
+                    ($r->ssDropdownLabel()) . ' | ' . ($r->sk_code ?: $r->objective_code ?: '-') . "\n" . $r->event,
                     'Sebab: ' . ($r->cause ?: '-') . "\nDampak: " . ($r->impact_desc ?: '-'),
                     $r->inherent_score . ' ' . $inhLvl . "\nL=" . $r->li . ' I=' . $r->ii,
                     ($r->control_availability ?? 'Ada') . ' (' . (int) ($r->control_execution ?? 0) . "%)\n" . ($r->control ?: '-'),

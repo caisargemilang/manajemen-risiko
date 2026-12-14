@@ -20,8 +20,8 @@ class RiskAccessTest extends TestCase
         $unitA = User::factory()->create(['name' => $units[0]->name, 'risk_unit_id' => $units[0]->id]);
         $unitB = User::factory()->create(['name' => $units[1]->name, 'risk_unit_id' => $units[1]->id]);
 
-        $ownRisk = $this->createRisk($unitA, 'ITPLN-2026-KR-01-FKET-01', 'Risiko milik Unit A');
-        $otherRisk = $this->createRisk($unitB, 'ITPLN-2026-KR-01-FTIK-01', 'Risiko rahasia Unit B');
+        $ownRisk = $this->createRisk($unitA, 'ITPLN-2026-KR-01-FKET-01', 'Risiko milik Unit A', Risk::REVIEW_DRAFT);
+        $otherRisk = $this->createRisk($unitB, 'ITPLN-2026-KR-01-FTIK-01', 'Risiko rahasia Unit B', Risk::REVIEW_DRAFT);
 
         // 1. Dashboard isolation
         $this->actingAs($unitA)
@@ -130,7 +130,7 @@ class RiskAccessTest extends TestCase
     public function test_unit_can_update_its_risk_but_admin_cannot_write_to_the_register(): void
     {
         $unit = User::factory()->create();
-        $risk = $this->createRisk($unit, 'ITPLN-STR-01', 'Risiko awal');
+        $risk = $this->createRisk($unit, 'ITPLN-STR-01', 'Risiko awal', Risk::REVIEW_DRAFT);
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
 
         $this->actingAs($unit)
@@ -176,7 +176,7 @@ class RiskAccessTest extends TestCase
             ->assertForbidden();
     }
 
-    private function createRisk(User $user, string $code, string $event): Risk
+    private function createRisk(User $user, string $code, string $event, string $reviewStatus = Risk::REVIEW_PENDING): Risk
     {
         return Risk::create([
             'user_id' => $user->id,
@@ -204,6 +204,7 @@ class RiskAccessTest extends TestCase
             'pic' => 'PIC Unit',
             'due' => '2026-12-01',
             'status' => Risk::STATUS_NOT_STARTED,
+            'review_status' => $reviewStatus,
         ]);
     }
 }

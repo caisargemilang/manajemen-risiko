@@ -1,13 +1,10 @@
-@php
-    use App\Models\RiskObjective;
-@endphp
 <x-app-layout>
     <x-slot name="header">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
                 <p class="font-mono text-xs font-bold uppercase tracking-wider text-[#0F766E] dark:text-teal-400">Otoritas Administrator Sistem Risiko</p>
-                <h1 class="mt-1 text-2xl font-bold text-slate-950 dark:text-white">Pusat Kendali Periode, Sasaran (SS/SK) &amp; Kategori Risiko</h1>
-                <p class="mt-1 text-xs text-slate-600 dark:text-slate-300">Kelola siklus tahunan (Open/Close), tenggat Fase Perencanaan &amp; Monitoring, permohonan buka kunci, Master Sasaran SS 01 s/d SS 08 &amp; SK, serta Kategori Risiko (KR) dinamis.</p>
+                <h1 class="mt-1 text-2xl font-bold text-slate-950 dark:text-white">Pusat Kendali Periode &amp; Kategori Risiko</h1>
+                <p class="mt-1 text-xs text-slate-600 dark:text-slate-300">Kelola siklus tahunan (Open/Close), tenggat Fase Perencanaan &amp; Monitoring, permohonan buka kunci, serta Kategori Risiko (KR-01 s/d KR-10) dinamis.</p>
             </div>
             <a href="{{ route('admin.audit-trail.index') }}" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">
                 Buka Audit Trail Unit
@@ -31,22 +28,17 @@
             </div>
         @endif
 
-        {{-- Navigasi Tab Master Tata Kelola --}}
+        {{-- Navigasi Tab Master Tata Kelola (Sasaran SS/SK bersumber dari RKA 2026 / API Triwulan) --}}
         <div role="tablist" aria-label="Modul tata kelola admin" class="flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
             <button type="button" role="tab" :aria-selected="(tab === 'periods').toString()" @click="tab = 'periods'"
                     :class="tab === 'periods' ? 'bg-[#0B2D48] text-white dark:bg-teal-700' : 'border border-slate-300 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'"
                     class="inline-flex min-h-[2.75rem] items-center rounded-md px-4 py-2 text-xs font-semibold transition-colors">
                 1. Periode Tahunan, Tenggat &amp; Buka Kunci ({{ $unlockRequests->where('status', 'pending')->count() }})
             </button>
-            <button type="button" role="tab" :aria-selected="(tab === 'objectives').toString()" @click="tab = 'objectives'"
-                    :class="tab === 'objectives' ? 'bg-[#0B2D48] text-white dark:bg-teal-700' : 'border border-slate-300 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'"
-                    class="inline-flex min-h-[2.75rem] items-center rounded-md px-4 py-2 text-xs font-semibold transition-colors">
-                2. Master Sasaran Strategis (SS) &amp; Sasaran Kinerja (SK)
-            </button>
             <button type="button" role="tab" :aria-selected="(tab === 'categories').toString()" @click="tab = 'categories'"
                     :class="tab === 'categories' ? 'bg-[#0B2D48] text-white dark:bg-teal-700' : 'border border-slate-300 bg-white text-slate-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'"
                     class="inline-flex min-h-[2.75rem] items-center rounded-md px-4 py-2 text-xs font-semibold transition-colors">
-                3. Master Kategori Risiko Dinamis ({{ $categories->count() }} KR)
+                2. Kategori Risiko ({{ $categories->count() }} KR)
             </button>
         </div>
 
@@ -236,96 +228,11 @@
             </section>
         </div>
 
-        {{-- TAB 2: MASTER SASARAN STRATEGIS (SS 01..SS 08) & SASARAN KINERJA (SK) --}}
-        <div x-show="tab === 'objectives'" x-cloak class="space-y-6">
-            <section class="rounded-lg border border-slate-300 bg-white p-5 dark:border-slate-800 dark:bg-[#0F1824] sm:p-6" aria-labelledby="add-obj-heading">
-                <h2 id="add-obj-heading" class="text-base font-bold text-slate-950 dark:text-white">Tambah Master Sasaran Strategis (SS) &amp; Sasaran Kinerja (SK)</h2>
-                <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-300">Gunakan format berjenjang <strong>SS 01 s/d SS 08</strong> dan turunan <strong>SS01-SK01</strong> (tanpa kata ITPLN) selaras dengan Laporan Triwulan. Kolom 2C (Indikator) dan 2D (Program Kerja RKA) diisi teks bebas oleh unit.</p>
-
-                <form method="POST" action="{{ route('admin.governance.objectives.store') }}" class="mt-4 grid gap-4 sm:grid-cols-2">
-                    @csrf
-                    <div>
-                        <label for="obj_ss" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">2A. Kode Sasaran Strategis (SS) <span class="text-rose-700 dark:text-rose-400">*</span></label>
-                        <select id="obj_ss" name="ss_code" required class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-                            @foreach (RiskObjective::SS_CATALOG as $ssKey => $ssLabel)
-                                <option value="{{ $ssKey }}" @selected(old('ss_code') === $ssKey)>{{ $ssKey }} - {{ \Illuminate\Support\Str::limit($ssLabel, 68) }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div>
-                        <label for="obj_sk" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">2B. Kode Sasaran Kinerja (SK) <span class="text-rose-700 dark:text-rose-400">*</span></label>
-                        <input id="obj_sk" name="sk_code" value="{{ old('sk_code') }}" required maxlength="40" placeholder="Contoh: SS01-SK03" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white font-mono text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-                    </div>
-                    <div>
-                        <label for="obj_name" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">Uraian Sasaran Kinerja (SK) <span class="text-rose-700 dark:text-rose-400">*</span></label>
-                        <input id="obj_name" name="name" value="{{ old('name') }}" required maxlength="255" placeholder="Nama sasaran kinerja selaras laporan triwulan" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-                    </div>
-                    <div>
-                        <label for="obj_kpi" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">Saran Referensi Indikator Kinerja (2C) <span class="text-rose-700 dark:text-rose-400">*</span></label>
-                        <input id="obj_kpi" name="kpi_indicator" value="{{ old('kpi_indicator') }}" required maxlength="255" placeholder="Referensi ukuran keberhasilan (unit tetap bebas menyunting)" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-                    </div>
-                    <div class="sm:col-span-2">
-                        <label for="obj_unit" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">Peruntukan Unit Kerja (Opsional)</label>
-                        <select id="obj_unit" name="risk_unit_id" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-                            <option value="">Lintas Unit / Seluruh Unit Kerja ITPLN</option>
-                            @foreach ($riskUnits as $ru)
-                                <option value="{{ $ru->id }}" @selected((string) old('risk_unit_id') === (string) $ru->id)>{{ $ru->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="sm:col-span-2">
-                        <x-primary-button>Simpan Master Sasaran SS/SK</x-primary-button>
-                    </div>
-                </form>
-            </section>
-
-            <section class="overflow-hidden rounded-lg border border-slate-300 bg-white dark:border-slate-800 dark:bg-[#0F1824]">
-                <div class="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-                    <h2 class="text-base font-bold text-slate-950 dark:text-white">Daftar Master Sasaran SS 01 s/d SS 08 &amp; SK ({{ $objectives->count() }} Aktif / {{ $allObjectives->count() }} Total)</h2>
-                </div>
-                <div class="divide-y divide-slate-200 dark:divide-slate-800">
-                    @foreach ($allObjectives as $obj)
-                        <div class="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
-                            <div class="min-w-0 flex-1">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <span class="rounded bg-[#0B2D48] px-2 py-0.5 font-mono text-xs font-bold text-white dark:bg-teal-700">{{ $obj->ss_code ?: 'SS 01' }}</span>
-                                    <span class="rounded border border-slate-300 bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100">{{ $obj->sk_code ?: $obj->code }}</span>
-                                    <span class="text-xs font-semibold text-slate-600 dark:text-slate-300">{{ $obj->riskUnit?->name ?? 'Seluruh Unit Kerja' }}</span>
-                                    <span class="font-mono text-xs text-slate-600 dark:text-slate-400">({{ $obj->risks_count }} risiko)</span>
-                                    <span class="inline-flex rounded border px-2 py-0.5 text-[11px] font-semibold {{ $obj->is_active ? 'border-teal-300 bg-teal-50 text-teal-950 dark:border-teal-700 dark:bg-teal-950/60 dark:text-teal-200' : 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300' }}">
-                                        {{ $obj->is_active ? 'Aktif' : 'Nonaktif' }}
-                                    </span>
-                                </div>
-                                <p class="mt-1 text-sm font-bold text-slate-950 dark:text-white">{{ $obj->name }}</p>
-                                <p class="mt-0.5 text-xs text-slate-700 dark:text-slate-300"><strong>Saran Indikator (2C):</strong> {{ $obj->kpi_indicator }}</p>
-                            </div>
-                            <div class="flex shrink-0 flex-wrap items-center gap-2">
-                                <form method="POST" action="{{ route('admin.governance.objectives.update', $obj) }}">
-                                    @csrf
-                                    @method('PUT')
-                                    <input type="hidden" name="toggle_only" value="1">
-                                    <button type="submit" class="inline-flex min-h-[2.75rem] items-center rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                                        {{ $obj->is_active ? 'Nonaktifkan' : 'Aktifkan' }}
-                                    </button>
-                                </form>
-                                @if ($obj->risks_count === 0)
-                                    <button type="button"
-                                            @click="deleteModal = { open: true, kind: 'Master Sasaran', label: @js(($obj->sk_code ?: $obj->code) . ' - ' . $obj->name), url: @js(route('admin.governance.objectives.destroy', $obj)) }"
-                                            class="inline-flex min-h-[2.75rem] items-center rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
-                                        Hapus
-                                    </button>
-                                @endif
-                            </div>
-                        </div>
-                    @endforeach
-                </div>
-            </section>
-        </div>
-
-        {{-- TAB 3: MASTER KATEGORI RISIKO DINAMIS (KR) --}}
+        {{-- TAB 2: KATEGORI RISIKO DINAMIS (KR-01 s/d KR-10 + DEFINISI MASTER SEVERITY) --}}
         <div x-show="tab === 'categories'" x-cloak class="space-y-6">
             <section class="rounded-lg border border-slate-300 bg-white p-5 dark:border-slate-800 dark:bg-[#0F1824] sm:p-6">
-                <h2 class="text-base font-bold text-slate-950 dark:text-white">Tambah Kategori Risiko Baru (Dinamis Tanpa Hardcode)</h2>
+                <h2 class="text-base font-bold text-slate-950 dark:text-white">Tambah Kategori Risiko Baru (Dinamis)</h2>
+                <p class="mt-0.5 text-xs text-slate-600 dark:text-slate-300">Master KR-01 s/d KR-10 telah diselaraskan dengan sheet Master Kriteria Severity 2026.</p>
                 <form method="POST" action="{{ route('admin.governance.categories.store') }}" class="mt-4 grid gap-4 sm:grid-cols-3">
                     @csrf
                     <div>
@@ -334,8 +241,12 @@
                     </div>
                     <div class="sm:col-span-2">
                         <label for="cat_name" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">Nama Kategori Risiko <span class="text-rose-700 dark:text-rose-400">*</span></label>
-                        <div class="mt-1 flex gap-2">
-                            <input id="cat_name" name="name" required maxlength="255" placeholder="Contoh: Transisi Energi & Proyek Strategis" class="min-h-[2.75rem] flex-1 rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                        <input id="cat_name" name="name" required maxlength="255" placeholder="Contoh: Transisi Energi & Proyek Strategis" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                    </div>
+                    <div class="sm:col-span-3">
+                        <label for="cat_desc" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">Definisi Kategori Risiko (Opsional)</label>
+                        <div class="mt-1 flex flex-col gap-2 sm:flex-row">
+                            <input id="cat_desc" name="description" maxlength="1000" placeholder="Ringkasan ruang lingkup kategori risiko" class="min-h-[2.75rem] flex-1 rounded-md border-slate-300 bg-white text-sm text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                             <x-primary-button>Tambah KR</x-primary-button>
                         </div>
                     </div>
@@ -344,11 +255,11 @@
 
             <section class="overflow-hidden rounded-lg border border-slate-300 bg-white dark:border-slate-800 dark:bg-[#0F1824]">
                 <div class="overflow-x-auto">
-                    <table class="w-full min-w-[44rem] text-left text-sm">
+                    <table class="w-full min-w-[48rem] text-left text-sm">
                         <thead class="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
                             <tr>
                                 <th class="px-5 py-3">Kode KR</th>
-                                <th class="px-4 py-3">Nama Kategori Risiko</th>
+                                <th class="px-4 py-3">Nama &amp; Definisi Kategori Risiko</th>
                                 <th class="px-4 py-3">Jumlah Risiko</th>
                                 <th class="px-4 py-3">Status</th>
                                 <th class="px-5 py-3">Perbarui</th>
@@ -356,17 +267,20 @@
                         </thead>
                         <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
                             @foreach ($categories as $cat)
-                                <tr>
-                                    <td class="px-5 py-3 font-mono font-bold text-slate-900 dark:text-white">{{ $cat->code }}</td>
+                                <tr class="align-top">
+                                    <td class="whitespace-nowrap px-5 py-3 font-mono font-bold text-slate-900 dark:text-white">{{ $cat->code }}</td>
                                     <td class="px-4 py-3" colspan="4">
-                                        <div class="flex flex-wrap items-center gap-2">
-                                            <form method="POST" action="{{ route('admin.governance.categories.update', $cat) }}" class="grid flex-1 items-center gap-2 sm:grid-cols-[1fr_6rem_8rem_auto]">
+                                        <div class="flex flex-wrap items-start gap-2">
+                                            <form method="POST" action="{{ route('admin.governance.categories.update', $cat) }}" class="grid flex-1 items-start gap-2 sm:grid-cols-[1fr_6rem_8rem_auto]">
                                                 @csrf
                                                 @method('PUT')
                                                 <input type="hidden" name="code" value="{{ $cat->code }}">
-                                                <input name="name" value="{{ $cat->name }}" required class="min-h-[2.75rem] rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
-                                                <span class="font-mono text-xs text-slate-600 dark:text-slate-300">{{ $cat->risks_count }} entri</span>
-                                                <select name="is_active" class="min-h-[2.75rem] rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                                <div class="space-y-1.5">
+                                                    <input name="name" value="{{ $cat->name }}" required aria-label="Nama {{ $cat->code }}" class="min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs font-semibold text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
+                                                    <input name="description" value="{{ $cat->description }}" maxlength="1000" aria-label="Definisi {{ $cat->code }}" placeholder="Definisi kategori risiko..." class="min-h-[2.25rem] w-full rounded-md border-slate-200 bg-slate-50 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                                                </div>
+                                                <span class="pt-2.5 font-mono text-xs text-slate-600 dark:text-slate-300">{{ $cat->risks_count }} entri</span>
+                                                <select name="is_active" aria-label="Status {{ $cat->code }}" class="min-h-[2.75rem] rounded-md border-slate-300 bg-white text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">
                                                     <option value="1" @selected($cat->is_active)>Aktif</option>
                                                     <option value="0" @selected(! $cat->is_active)>Nonaktif</option>
                                                 </select>

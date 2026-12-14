@@ -1,7 +1,6 @@
 @php
     $govTab = request()->query('tab', 'periods');
     $isAdmin = auth()->user()->isAdmin();
-    $navUnread = (int) ($navUnreadCount ?? 0);
 
     $activeClass = 'bg-[#F5B700] text-[#071B2C] font-bold shadow-sm';
     $inactiveClass = 'text-slate-200 font-medium hover:bg-[#133E61] hover:text-white active:bg-[#0D2E49]';
@@ -78,17 +77,7 @@
                         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M7 7h.01M7 3h5l8 8-7 7-8-8V5a2 2 0 0 1 2-2Z"/>
                         </svg>
-                        <span>Category</span>
-                    </span>
-                </a>
-
-                @php $isSasaran = request()->routeIs('admin.governance.*') && $govTab === 'objectives'; @endphp
-                <a href="{{ route('admin.governance.index', ['tab' => 'objectives']) }}" @if ($isSasaran) aria-current="page" @endif class="{{ $baseLinkClass }} {{ $isSasaran ? $activeClass : $inactiveClass }}">
-                    <span class="flex items-center gap-3">
-                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                            <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>
-                        </svg>
-                        <span>Sasaran</span>
+                        <span>Kategori Risiko</span>
                     </span>
                 </a>
 
@@ -112,6 +101,16 @@
                     </span>
                 </a>
             @else
+                @php $isSasaran = request()->routeIs('objectives.*'); @endphp
+                <a href="{{ route('objectives.index', $sidebarPeriodParams) }}" @if ($isSasaran) aria-current="page" @endif class="{{ $baseLinkClass }} {{ $isSasaran ? $activeClass : $inactiveClass }}">
+                    <span class="flex items-center gap-3">
+                        <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>
+                        </svg>
+                        <span>Sasaran</span>
+                    </span>
+                </a>
+
                 @php $isPosts = request()->routeIs('posts.*'); @endphp
                 <a href="{{ route('posts.index') }}" @if ($isPosts) aria-current="page" @endif class="{{ $baseLinkClass }} {{ $isPosts ? $activeClass : $inactiveClass }}">
                     <span class="flex items-center gap-3">
@@ -130,26 +129,6 @@
                         <path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/>
                     </svg>
                     <span>Document</span>
-                </span>
-            </a>
-
-            @php $isNotif = request()->routeIs('notifications.*'); @endphp
-            <a href="{{ route('notifications.index') }}"
-               @if ($isNotif) aria-current="page" @endif
-               x-data="{ count: @js($navUnread) }"
-               @notifications-updated.window="count = Number($event.detail?.unreadCount ?? count)"
-               class="{{ $baseLinkClass }} {{ $isNotif ? $activeClass : $inactiveClass }}">
-                <span class="flex items-center gap-3">
-                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M14.857 17.082a23.848 23.848 0 0 0 5.454-1.31A8.967 8.967 0 0 1 18 9.75V9A6 6 0 0 0 6 9v.75a8.967 8.967 0 0 1-2.312 6.022c1.733.64 3.56 1.085 5.455 1.31m5.714 0a24.255 24.255 0 0 1-5.714 0m5.714 0a3 3 0 1 1-5.714 0"/>
-                    </svg>
-                    <span>Pusat Notifikasi</span>
-                </span>
-                <span x-show="count > 0"
-                      x-cloak
-                      x-text="count > 99 ? '99+' : count"
-                      class="inline-flex min-h-[1.35rem] min-w-[1.35rem] items-center justify-center rounded-full px-1.5 font-mono text-[11px] font-bold {{ $isNotif ? 'bg-[#071B2C] text-white' : 'bg-[#F5B700] text-[#071B2C]' }}">
-                    {{ $navUnread }}
                 </span>
             </a>
         </div>

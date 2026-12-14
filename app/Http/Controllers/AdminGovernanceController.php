@@ -17,29 +17,25 @@ use Illuminate\View\View;
 
 class AdminGovernanceController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request): View|RedirectResponse
     {
+        $requestedTab = (string) $request->query('tab', 'periods');
+        if ($requestedTab === 'objectives') {
+            return redirect()
+                ->route('admin.governance.index', ['tab' => 'categories'])
+                ->with('ok', 'Menu Master Sasaran di sisi Admin dinonaktifkan karena data SS dan SK bersumber dari RKA 2026 (persiapan integrasi API Triwulan). Seluruh data sasaran yang tertaut ke risiko tetap aman.');
+        }
+
+        $activeTab = in_array($requestedTab, ['periods', 'categories'], true) ? $requestedTab : 'periods';
+
         return view('admin.governance.index', [
-            'activeTab' => $request->query('tab', 'periods'),
+            'activeTab' => $activeTab,
             'periods' => RiskPeriod::withCount('risks')->orderByDesc('year')->get(),
             'unlockRequests' => UnlockRequest::with(['riskPeriod', 'riskUnit', 'user', 'risk', 'reviewer'])
                 ->latest()
                 ->limit(30)
                 ->get(),
             'categories' => RiskCategory::withCount('risks')->orderBy('sort_order')->orderBy('code')->get(),
-            'objectives' => RiskObjective::with(['riskUnit', 'riskPeriod'])
-                ->withCount('risks')
-                ->where('is_active', true)
-                ->orderBy('ss_code')
-                ->orderBy('sk_code')
-                ->orderBy('code')
-                ->get(),
-            'allObjectives' => RiskObjective::with(['riskUnit', 'riskPeriod'])
-                ->withCount('risks')
-                ->orderBy('ss_code')
-                ->orderBy('sk_code')
-                ->orderBy('code')
-                ->get(),
             'riskUnits' => RiskUnit::where('is_active', true)->orderBy('name')->get(),
         ]);
     }
@@ -223,6 +219,7 @@ class AdminGovernanceController extends Controller
         $data = $request->validate([
             'code' => ['required', 'string', 'max:20', 'unique:risk_categories,code'],
             'name' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:1000'],
             'sort_order' => ['nullable', 'integer', 'between:1,999'],
         ]);
 
@@ -231,6 +228,7 @@ class AdminGovernanceController extends Controller
         $createdCat = RiskCategory::create([
             'code' => strtoupper(trim($data['code'])),
             'name' => trim($data['name']),
+            'description' => isset($data['description']) && trim((string) $data['description']) !== '' ? trim((string) $data['description']) : null,
             'sort_order' => $nextOrder,
             'is_active' => true,
         ]);
@@ -252,14 +250,20 @@ class AdminGovernanceController extends Controller
         $data = $request->validate([
             'code' => ['required', 'string', 'max:20', Rule::unique('risk_categories', 'code')->ignore($category->id)],
             'name' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:1000'],
             'is_active' => ['required', 'boolean'],
         ]);
 
-        $category->update([
+        $updatePayload = [
             'code' => strtoupper(trim($data['code'])),
             'name' => trim($data['name']),
             'is_active' => (bool) $data['is_active'],
-        ]);
+        ];
+        if ($request->has('description')) {
+            $desc = trim((string) ($data['description'] ?? ''));
+            $updatePayload['description'] = $desc !== '' ? $desc : null;
+        }
+        $category->update($updatePayload);
 
         AdminActivityLog::record(
             action: 'category_updated',
@@ -298,145 +302,25 @@ class AdminGovernanceController extends Controller
 
     public function storeObjective(Request $request): RedirectResponse
     {
-        $data = $request->validate([
-            'ss_code' => ['nullable', 'string', 'max:20'],
-            'sk_code' => ['nullable', 'string', 'max:40'],
-            'code' => ['nullable', 'string', 'max:50'],
-            'name' => ['required', 'string', 'max:255'],
-            'kpi_indicator' => ['required', 'string', 'max:255'],
-            'risk_unit_id' => ['nullable', 'integer', 'exists:risk_units,id'],
-            'risk_period_id' => ['nullable', 'integer', 'exists:risk_periods,id'],
-        ]);
-
-        $ssCode = strtoupper(trim((string) ($data['ss_code'] ?? 'SS 01')));
-        $skCode = strtoupper(trim((string) ($data['sk_code'] ?? $data['code'] ?? '')));
-        if ($skCode === '') {
-            $countInSs = RiskObjective::where('ss_code', $ssCode)->count() + 1;
-            $skCode = str_replace(' ', '', $ssCode) . '-SK' . sprintf('%02d', $countInSs);
-        }
-
-        $programs = $this->parsePrograms($request);
-
-        $createdObj = RiskObjective::create([
-            'ss_code' => $ssCode,
-            'ss_name' => RiskObjective::SS_CATALOG[$ssCode] ?? ('Sasaran Strategis ' . $ssCode),
-            'sk_code' => $skCode,
-            'code' => $skCode,
-            'name' => trim($data['name']),
-            'kpi_indicator' => trim($data['kpi_indicator']),
-            'work_programs' => $programs,
-            'risk_unit_id' => ($data['risk_unit_id'] ?? null) ?: null,
-            'risk_period_id' => ($data['risk_period_id'] ?? null) ?: RiskPeriod::current()->id,
-            'is_active' => true,
-        ]);
-
-        AdminActivityLog::record(
-            action: 'objective_created',
-            entityType: 'objective',
-            entityCode: $skCode,
-            note: 'Master Sasaran ditambahkan: ' . $ssCode . ' / ' . $skCode . ' - ' . $createdObj->name . '.',
-            riskUnitId: $createdObj->risk_unit_id,
-            statusLabel: 'Aktif'
-        );
-
-        return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
-            ->with('ok', 'Master Sasaran ' . $skCode . ' berhasil disimpan.');
+        return $this->redirectDisabledObjectiveMaster();
     }
 
     public function updateObjective(Request $request, RiskObjective $objective): RedirectResponse
     {
-        if ($request->has('toggle_only')) {
-            $objective->update(['is_active' => ! $objective->is_active]);
-
-            AdminActivityLog::record(
-                action: 'objective_updated',
-                entityType: 'objective',
-                entityCode: $objective->sk_code ?: $objective->code,
-                note: 'Status Master Sasaran ' . ($objective->sk_code ?: $objective->code) . ' diubah menjadi ' . ($objective->is_active ? 'Aktif' : 'Nonaktif') . '.',
-                riskUnitId: $objective->risk_unit_id,
-                statusLabel: $objective->is_active ? 'Aktif' : 'Nonaktif'
-            );
-
-            return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
-                ->with('ok', 'Status Master Sasaran ' . ($objective->sk_code ?: $objective->code) . ' diperbarui.');
-        }
-
-        $data = $request->validate([
-            'ss_code' => ['nullable', 'string', 'max:20'],
-            'sk_code' => ['nullable', 'string', 'max:40'],
-            'code' => ['nullable', 'string', 'max:50'],
-            'name' => ['required', 'string', 'max:255'],
-            'kpi_indicator' => ['required', 'string', 'max:255'],
-            'risk_unit_id' => ['nullable', 'integer', 'exists:risk_units,id'],
-            'is_active' => ['nullable', 'boolean'],
-        ]);
-
-        $ssCode = strtoupper(trim((string) ($data['ss_code'] ?? $objective->ss_code ?? 'SS 01')));
-        $skCode = strtoupper(trim((string) ($data['sk_code'] ?? $data['code'] ?? $objective->sk_code ?? $objective->code)));
-
-        $objective->update([
-            'ss_code' => $ssCode,
-            'ss_name' => RiskObjective::SS_CATALOG[$ssCode] ?? ($objective->ss_name ?: 'Sasaran Strategis ' . $ssCode),
-            'sk_code' => $skCode,
-            'code' => $skCode,
-            'name' => trim($data['name']),
-            'kpi_indicator' => trim($data['kpi_indicator']),
-            'work_programs' => $this->parsePrograms($request),
-            'risk_unit_id' => ($data['risk_unit_id'] ?? null) ?: null,
-            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $objective->is_active,
-        ]);
-
-        AdminActivityLog::record(
-            action: 'objective_updated',
-            entityType: 'objective',
-            entityCode: $skCode,
-            note: 'Master Sasaran ' . $skCode . ' (' . $objective->name . ') diperbarui.',
-            riskUnitId: $objective->risk_unit_id,
-            statusLabel: $objective->is_active ? 'Aktif' : 'Nonaktif'
-        );
-
-        return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
-            ->with('ok', 'Master Sasaran ' . $skCode . ' berhasil diperbarui.');
+        return $this->redirectDisabledObjectiveMaster();
     }
 
     public function destroyObjective(RiskObjective $objective): RedirectResponse
     {
-        if ($objective->risks()->exists()) {
-            return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
-                ->withErrors(['objective' => 'Sasaran ' . ($objective->sk_code ?: $objective->code) . ' masih digunakan pada entri risiko. Nonaktifkan sasaran alih-alih menghapus permanen.']);
-        }
-
-        $code = $objective->sk_code ?: $objective->code;
-        $name = $objective->name;
-        $unitId = $objective->risk_unit_id;
-        $objective->delete();
-
-        AdminActivityLog::record(
-            action: 'objective_deleted',
-            entityType: 'objective',
-            entityCode: $code,
-            note: 'Master Sasaran ' . $code . ' (' . $name . ') dihapus permanen oleh Admin.',
-            riskUnitId: $unitId,
-            statusLabel: 'Dihapus'
-        );
-
-        return redirect()->route('admin.governance.index', ['tab' => 'objectives'])
-            ->with('ok', 'Master Sasaran ' . $code . ' berhasil dihapus permanen.');
+        return $this->redirectDisabledObjectiveMaster();
     }
 
-    private function parsePrograms(Request $request): array
+    private function redirectDisabledObjectiveMaster(): RedirectResponse
     {
-        if (is_array($request->input('work_programs'))) {
-            return array_values(array_filter(array_map('trim', $request->input('work_programs'))));
-        }
-
-        $raw = (string) $request->input('work_programs_text', '');
-        if (trim($raw) === '') {
-            return [];
-        }
-
-        $lines = preg_split('/\r\n|\r|\n/', $raw) ?: [];
-
-        return array_values(array_filter(array_map('trim', $lines)));
+        return redirect()
+            ->route('admin.governance.index', ['tab' => 'categories'])
+            ->withErrors([
+                'objective' => 'Pengelolaan Master Sasaran di sisi Admin dinonaktifkan karena data SS/SK bersumber dari RKA 2026 (dan ke depan dari API Triwulan). Data sasaran lama tetap utuh.',
+            ]);
     }
 }

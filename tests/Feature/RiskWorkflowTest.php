@@ -23,7 +23,7 @@ class RiskWorkflowTest extends TestCase
             ->post(route('risks.store'), $this->riskData(['li' => 4, 'ii' => 3, 'lr' => 5, 'ir' => 2]))
             ->assertSessionHasErrors(['lr']);
 
-        $risk = $this->createRisk($unit);
+        $risk = $this->createRisk($unit, ['review_status' => Risk::REVIEW_DRAFT]);
         $this->actingAs($unit)
             ->put(route('risks.update', $risk), $this->riskData(['li' => 4, 'ii' => 3, 'lr' => 3, 'ir' => 4]))
             ->assertSessionHasErrors(['ir']);
@@ -79,6 +79,15 @@ class RiskWorkflowTest extends TestCase
             'risk_unit_id' => $ftenUnit->id,
             'owner' => 'Dekan FTEN',
             'user_id' => $unit->id,
+            'review_status' => Risk::REVIEW_DRAFT,
+        ]);
+
+        $this->actingAs($unit)
+            ->post(route('risks.submit-to-admin'), ['period_year' => 2026])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('risks', [
+            'code' => '2026-KR-03-FTEN-01',
             'review_status' => Risk::REVIEW_PENDING,
         ]);
     }
@@ -87,7 +96,7 @@ class RiskWorkflowTest extends TestCase
     {
         $unitModel = RiskUnit::query()->firstOrFail();
         $account = User::factory()->create(['risk_unit_id' => $unitModel->id]);
-        $risk = $this->createRisk($account, ['risk_unit_id' => $unitModel->id]);
+        $risk = $this->createRisk($account, ['risk_unit_id' => $unitModel->id, 'review_status' => Risk::REVIEW_DRAFT]);
 
         $unitModel->update(['is_active' => false]);
 
@@ -195,6 +204,16 @@ class RiskWorkflowTest extends TestCase
         $this->assertDatabaseHas('risks', [
             'id' => $risk->id,
             'owner' => 'Kepala Subbagian Unit',
+            'review_status' => Risk::REVIEW_DRAFT,
+        ]);
+
+        $this->actingAs($unit)
+            ->post(route('risks.submit-to-admin'), ['period_year' => 2026])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('risks', [
+            'id' => $risk->id,
+            'owner' => 'Kepala Subbagian Unit',
             'review_status' => Risk::REVIEW_PENDING,
             'review_note' => null,
             'reviewed_by' => null,
@@ -223,7 +242,8 @@ class RiskWorkflowTest extends TestCase
             ->assertOk()
             ->assertSee("riskWizard('risk-wizard-config')", false)
             ->assertSee('id="risk-wizard-config"', false)
-            ->assertSee('1. Unit Kerja')
+            ->assertSee('1. Matriks RACI')
+            ->assertSee('2. Unit Kerja')
             ->assertSee('Skor Risk After Mitigation')
             ->assertSee('+ Tambah Tindakan')
             ->assertSee('Selanjutnya');

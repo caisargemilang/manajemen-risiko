@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Contracts\StrategicObjectiveProvider;
 use App\Models\AdminActivityLog;
 use App\Models\Announcement;
 use App\Models\Risk;
@@ -32,6 +33,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class RiskController extends Controller
 {
+    public function __construct(private readonly StrategicObjectiveProvider $objectiveProvider)
+    {
+    }
+
     public function dashboard(Request $request)
     {
         $user = $request->user();
@@ -44,6 +49,7 @@ class RiskController extends Controller
                 $q->where('risk_period_id', $selectedPeriod->id)
                     ->orWhereNull('risk_period_id');
             })
+            ->when($isAdmin, fn (Builder $query) => $query->where('review_status', '!=', Risk::REVIEW_DRAFT))
             ->when(! $isAdmin, fn (Builder $query) => $this->scopeQueryToUnitUser($query, $user))
             ->latest()
             ->get();
@@ -106,6 +112,7 @@ class RiskController extends Controller
             'pendingReviewCount' => $isAdmin
                 ? Risk::where('risk_period_id', $selectedPeriod->id)->whereIn('review_status', Risk::PENDING_REVIEW_STATUSES)->count()
                 : $risks->whereIn('review_status', [Risk::REVIEW_REVISION, Risk::REVIEW_REJECTED])->count(),
+            'draftCount' => ! $isAdmin ? $risks->where('review_status', Risk::REVIEW_DRAFT)->count() : 0,
             'pendingUnlockCount' => $pendingUnlockCount,
             'announcements' => $announcements,
             'periods' => $periods,
@@ -153,9 +160,11 @@ class RiskController extends Controller
                 $q->where('risk_period_id', $selectedPeriod->id)
                     ->orWhereNull('risk_period_id');
             })
+            ->when($isAdmin, fn (Builder $query) => $query->where('review_status', '!=', Risk::REVIEW_DRAFT))
             ->when(! $isAdmin, fn (Builder $query) => $this->scopeQueryToUnitUser($query, $user))
             ->selectRaw('COUNT(*) as total_count, COALESCE(MAX(id), 0) as max_id, MAX(updated_at) as max_updated')
             ->selectRaw('COALESCE(SUM(li * ii), 0) as sum_inh, COALESCE(SUM(lr * ir), 0) as sum_res, COALESCE(SUM(COALESCE(lt, lr) * COALESCE(it, ir)), 0) as sum_tgt, COALESCE(SUM(COALESCE(realization_pct, 0)), 0) as sum_real')
+            ->selectRaw('SUM(CASE WHEN review_status = ? THEN 1 ELSE 0 END) as cnt_draft', [Risk::REVIEW_DRAFT])
             ->selectRaw('SUM(CASE WHEN review_status = ? THEN 1 ELSE 0 END) as cnt_approved', [Risk::REVIEW_APPROVED])
             ->selectRaw('SUM(CASE WHEN review_status = ? THEN 1 ELSE 0 END) as cnt_revision', [Risk::REVIEW_REVISION])
             ->selectRaw('SUM(CASE WHEN review_status = ? THEN 1 ELSE 0 END) as cnt_rejected', [Risk::REVIEW_REJECTED])
@@ -186,6 +195,7 @@ class RiskController extends Controller
             'rr:' . (int) ($riskStats->sum_res ?? 0),
             'rt:' . (int) ($riskStats->sum_tgt ?? 0),
             'rp:' . (int) ($riskStats->sum_real ?? 0),
+            'rf:' . (int) ($riskStats->cnt_draft ?? 0),
             'ra:' . (int) ($riskStats->cnt_approved ?? 0),
             'rv:' . (int) ($riskStats->cnt_revision ?? 0),
             'rj:' . (int) ($riskStats->cnt_rejected ?? 0),
@@ -201,6 +211,61 @@ class RiskController extends Controller
         ];
     }
 
+    public function objectives(Request $request)
+    {
+        $user = $request->user();
+        $isAdmin = $user->isAdmin();
+        $periods = RiskPeriod::orderByDesc('year')->get();
+        $selectedPeriod = $this->resolveSelectedPeriod($request);
+
+        $ssCatalog = $this->objectiveProvider->getStrategicObjectives();
+        $selectedSs = RiskObjective::normalizeSsCode($request->query('ss_code'));
+        $searchQuery = trim((string) $request->query('q', ''));
+
+        $unitObjectives = $isAdmin
+            ? collect()
+            : $this->objectiveProvider->getUnitObjectives($user->risk_unit_id, $selectedPeriod->id);
+
+        $usedSkCodes = $isAdmin
+            ? []
+            : $this->objectiveProvider->getUsedSkCodes($user->risk_unit_id, $selectedPeriod->id);
+        $usedLookup = array_flip($usedSkCodes);
+
+        $filteredObjectives = $unitObjectives->filter(function (RiskObjective $obj) use ($selectedSs, $searchQuery): bool {
+            if ($selectedSs !== '' && RiskObjective::normalizeSsCode($obj->ss_code) !== $selectedSs) {
+                return false;
+            }
+            if ($searchQuery !== '') {
+                $haystack = mb_strtolower(implode(' ', [
+                    (string) $obj->ss_code,
+                    (string) ($obj->sk_code ?: $obj->code),
+                    (string) $obj->name,
+                    (string) $obj->strategy,
+                    (string) $obj->kpi_indicator,
+                    implode(' ', $obj->programOptions()),
+                ]));
+
+                return str_contains($haystack, mb_strtolower($searchQuery));
+            }
+
+            return true;
+        })->values();
+
+        return view('objectives.index', [
+            'isAdmin' => $isAdmin,
+            'periods' => $periods,
+            'selectedPeriod' => $selectedPeriod,
+            'unit' => $user->riskUnit,
+            'ssCatalog' => $ssCatalog,
+            'objectives' => $filteredObjectives,
+            'totalObjectives' => $unitObjectives->count(),
+            'usedCount' => $unitObjectives->filter(fn (RiskObjective $o) => isset($usedLookup[strtoupper(trim((string) ($o->sk_code ?: $o->code)))]))->count(),
+            'usedLookup' => $usedLookup,
+            'selectedSs' => $selectedSs,
+            'searchQuery' => $searchQuery,
+        ]);
+    }
+
     public function index(Request $request)
     {
         return $this->renderRegisterView($request, null);
@@ -210,6 +275,14 @@ class RiskController extends Controller
     {
         $user = $request->user();
         abort_unless(! $user->isAdmin() && $this->userOwnsRisk($user, $risk), 403);
+
+        if ($risk->isLockedForUnitEdit()) {
+            return redirect()
+                ->route('risks.index', ['period_year' => $risk->riskPeriod?->year])
+                ->withErrors([
+                    'period_lock' => 'Risiko ' . $risk->code . ' sudah dikirim ke Admin (' . $risk->review_status . ') dan terkunci hingga ditinjau atau dikembalikan untuk revisi.',
+                ]);
+        }
 
         return $this->renderRegisterView($request, $risk);
     }
@@ -248,24 +321,31 @@ class RiskController extends Controller
             }
         })->orderBy('sort_order')->orderBy('code')->get();
 
-        $objectives = RiskObjective::where(function (Builder $q) use ($editingRisk): void {
-            $q->where('is_active', true);
-            if ($editingRisk?->risk_objective_id) {
-                $q->orWhere('id', $editingRisk->risk_objective_id);
-            }
-        })
-            ->when($user->risk_unit_id, function (Builder $q, int $unitId) use ($editingRisk): void {
-                $q->where(function (Builder $sub) use ($unitId, $editingRisk): void {
-                    $sub->whereNull('risk_unit_id')->orWhere('risk_unit_id', $unitId);
-                    if ($editingRisk?->risk_objective_id) {
-                        $sub->orWhere('id', $editingRisk->risk_objective_id);
-                    }
-                });
-            })
-            ->orderBy('ss_code')
-            ->orderBy('sk_code')
-            ->orderBy('code')
-            ->get();
+        $ssCatalog = $this->objectiveProvider->getStrategicObjectives();
+        $ssKpiCatalog = $this->objectiveProvider->getKpiCatalogBySs();
+        $usedSkCodes = $isAdmin
+            ? []
+            : $this->objectiveProvider->getUsedSkCodes($user->risk_unit_id, $selectedPeriod->id, $editingRisk?->id);
+        $objectives = $isAdmin
+            ? collect()
+            : $this->objectiveProvider->getAvailableUnitObjectives(
+                $user->risk_unit_id,
+                $selectedPeriod->id,
+                $editingRisk?->id,
+                $editingRisk?->sk_code ?: $editingRisk?->objective_code
+            );
+
+        $draftRisks = ! $isAdmin
+            ? Risk::with(['riskCategory', 'riskObjective'])
+                ->where(function (Builder $q) use ($selectedPeriod) {
+                    $q->where('risk_period_id', $selectedPeriod->id)
+                        ->orWhereNull('risk_period_id');
+                })
+                ->where(fn (Builder $q) => $this->scopeQueryToUnitUser($q, $user))
+                ->where('review_status', Risk::REVIEW_DRAFT)
+                ->orderBy('id')
+                ->get()
+            : collect();
 
         $savedRisks = collect();
         if ($request->session()->has('saved_risk_ids')) {
@@ -274,12 +354,25 @@ class RiskController extends Controller
         }
 
         $unitModel = $user->riskUnit ?? ($editingRisk?->riskUnit ?? $riskUnits->first());
+        $unitPositions = $unitModel ? $unitModel->availablePositions() : ['Kepala Bagian', 'Kepala Subbagian', 'Koordinator Program Kerja'];
+
+        $raciUnitOptions = $riskUnits->pluck('name')->unique()->values()->all();
+        $raciRoleOptions = array_values(array_unique(array_merge(
+            $unitPositions,
+            [
+                'Rektor ITPLN',
+                'Wakil Rektor I (Bidang Akademik)',
+                'Wakil Rektor II (Bidang SDM, Keuangan & Umum)',
+                'Wakil Rektor III (Bidang Kemahasiswaan & Alumni)',
+                'Wakil Rektor IV (Bidang Kerjasama & Usaha)',
+                'Unit Kerja Terkait / Admin',
+                'Pimpinan Institusi / Rektorat',
+            ]
+        )));
+
         $canEditPlanning = ! $isAdmin && (
             $selectedPeriod->canEditPlanning($user->risk_unit_id)
-            || ($editingRisk && $selectedPeriod->isOpen() && (
-                in_array($editingRisk->review_status, [Risk::REVIEW_REVISION, Risk::REVIEW_REJECTED], true)
-                || ($editingRisk->is_unlocked && ! $editingRisk->isLockedByApproval())
-            ))
+            || ($editingRisk && $selectedPeriod->isOpen() && ! $editingRisk->isLockedForUnitEdit())
         );
         $canEditMonitoring = ! $isAdmin && (
             $selectedPeriod->canEditMonitoring($user->risk_unit_id)
@@ -310,14 +403,21 @@ class RiskController extends Controller
         return view('risks.index', [
             'risks' => $risks,
             'savedRisks' => $savedRisks,
+            'draftRisks' => $draftRisks,
+            'draftCount' => $draftRisks->count(),
             'units' => $units,
             'riskUnits' => $riskUnits,
             'categories' => $categories,
+            'ssCatalog' => $ssCatalog,
+            'ssKpiCatalog' => $ssKpiCatalog,
+            'usedSkCodes' => $usedSkCodes,
             'objectives' => $objectives,
+            'raciUnitOptions' => $raciUnitOptions,
+            'raciRoleOptions' => $raciRoleOptions,
             'periods' => $periods,
             'selectedPeriod' => $selectedPeriod,
             'lockedUnit' => $user->riskUnit,
-            'unitPositions' => $unitModel ? $unitModel->availablePositions() : ['Kepala Bagian', 'Kepala Subbagian', 'Koordinator Program Kerja'],
+            'unitPositions' => $unitPositions,
             'canEditPlanning' => $canEditPlanning,
             'canEditMonitoring' => $canEditMonitoring,
             'pendingUnlockRequests' => $pendingUnlockRequests,
@@ -355,10 +455,24 @@ class RiskController extends Controller
         ])['additional_risks'] ?? [];
 
         $parsedPayloads = [$this->validatedRiskData($request, null, $user, $period)];
+        $seenSkCodes = [];
+        $primarySk = strtoupper(trim((string) ($parsedPayloads[0][0]['sk_code'] ?? '')));
+        if ($primarySk !== '') {
+            $seenSkCodes[$primarySk] = true;
+        }
         $errors = [];
         foreach ($additional as $index => $payload) {
             try {
-                $parsedPayloads[] = $this->validatedRiskData(new Request($payload), null, $user, $period);
+                $parsed = $this->validatedRiskData(new Request($payload), null, $user, $period);
+                $addSk = strtoupper(trim((string) ($parsed[0]['sk_code'] ?? '')));
+                if ($addSk !== '' && isset($seenSkCodes[$addSk])) {
+                    $errors["additional_risks.$index.sk_code"] = ['Sasaran Kinerja ' . $addSk . ' tidak boleh dipilih dua kali dalam periode yang sama.'];
+                } else {
+                    if ($addSk !== '') {
+                        $seenSkCodes[$addSk] = true;
+                    }
+                    $parsedPayloads[] = $parsed;
+                }
             } catch (ValidationException $exception) {
                 foreach ($exception->errors() as $field => $messages) {
                     $errors["additional_risks.$index.$field"] = $messages;
@@ -369,10 +483,9 @@ class RiskController extends Controller
             throw ValidationException::withMessages($errors);
         }
 
-        [$codes, $ids, $firstRisk] = DB::transaction(function () use ($parsedPayloads, $request, $user, $period): array {
+        [$codes, $ids] = DB::transaction(function () use ($parsedPayloads, $request, $user, $period): array {
             $codes = [];
             $ids = [];
-            $first = null;
             foreach ($parsedPayloads as $idx => [$riskAttributes, $actionRows]) {
                 $riskAttributes['user_id'] = $user->id;
                 $riskAttributes['risk_period_id'] = $period->id;
@@ -381,7 +494,8 @@ class RiskController extends Controller
                     (int) $riskAttributes['risk_unit_id'],
                     $period->year
                 );
-                $riskAttributes['review_status'] = Risk::REVIEW_PENDING;
+                $riskAttributes['review_status'] = Risk::REVIEW_DRAFT;
+                $riskAttributes['submitted_at'] = null;
                 $created = Risk::create($riskAttributes);
 
                 if ($idx === 0 && $request->hasFile('evidence_file')) {
@@ -402,43 +516,22 @@ class RiskController extends Controller
                     'risk_unit_id' => $created->risk_unit_id,
                     'actor_id' => $user->id,
                     'actor_role' => 'unit',
-                    'action' => RiskHistory::ACTION_SUBMITTED,
-                    'review_status' => Risk::REVIEW_PENDING,
-                    'note' => 'Pengajuan baru untuk program kerja RKA (' . ($created->sk_code ?: $created->objective_code) . ').',
+                    'action' => RiskHistory::ACTION_DRAFT_SAVED,
+                    'review_status' => Risk::REVIEW_DRAFT,
+                    'note' => 'Risiko disimpan sebagai draf di Buku Unit untuk sasaran ' . ($created->sk_code ?: $created->objective_code) . ' (belum dikirim ke Admin).',
                     'changed_fields' => [],
                 ]);
 
                 $codes[] = $created->code;
                 $ids[] = $created->id;
-                $first ??= $created;
             }
 
-            return [$codes, $ids, $first];
+            return [$codes, $ids];
         });
 
-        // Bagian A.2: Notifikasi pengajuan HANYA masuk ke akun Admin (requires_action = true); unit pengirim tidak menerima notifikasi balik
-        $unitName = $user->riskUnit?->name ?? $firstRisk?->riskUnit?->name ?? $user->name;
-        SystemNotification::create([
-            'for_admin' => true,
-            'sender_id' => $user->id,
-            'risk_id' => $firstRisk?->id,
-            'type' => 'submission',
-            'requires_action' => true,
-            'title' => 'Pengajuan Risk Register Baru: ' . $unitName,
-            'message' => sprintf(
-                'Unit %s mengirimkan %d entri risiko (%s) pada periode %d (%s WIB).',
-                $unitName,
-                count($codes),
-                implode(', ', $codes),
-                $period->year,
-                now()->format('d/m/Y H:i')
-            ),
-            'action_url' => route('risks.index', ['period_year' => $period->year, 'owner_unit_id' => $firstRisk?->risk_unit_id]),
-        ]);
-
         $summary = count($codes) > 1
-            ? count($codes) . ' risiko (' . implode(', ', $codes) . ') berhasil dikirim ke antrean Validasi Admin.'
-            : 'Risiko ' . $codes[0] . ' berhasil disimpan dan dikirim ke antrean Validasi Admin.';
+            ? count($codes) . ' risiko (' . implode(', ', $codes) . ') berhasil disimpan sebagai draf di Buku Unit. Tekan "Kirim ke Admin" bila seluruh risiko sudah siap divalidasi.'
+            : 'Risiko ' . $codes[0] . ' berhasil disimpan sebagai draf di Buku Unit. Tekan "Kirim ke Admin" bila seluruh risiko sudah siap divalidasi.';
 
         return redirect()->route('risks.index', ['period_year' => $period->year])
             ->with('ok', $summary)
@@ -451,10 +544,7 @@ class RiskController extends Controller
         abort_unless(! $user->isAdmin() && $this->userOwnsRisk($user, $risk), 403);
 
         $period = $risk->riskPeriod ?? RiskPeriod::current();
-        $allowedByStatusOrUnlock = $period->isOpen() && (
-            in_array($risk->review_status, [Risk::REVIEW_REVISION, Risk::REVIEW_REJECTED], true)
-            || ($risk->is_unlocked && ! $risk->isLockedByApproval())
-        );
+        $allowedByStatusOrUnlock = $period->isOpen() && ! $risk->isLockedForUnitEdit();
 
         if (! $period->canEditPlanning($user->risk_unit_id) && ! $allowedByStatusOrUnlock) {
             throw ValidationException::withMessages([
@@ -462,9 +552,9 @@ class RiskController extends Controller
             ]);
         }
 
-        if ($risk->isLockedByApproval()) {
+        if ($risk->isLockedForUnitEdit()) {
             throw ValidationException::withMessages([
-                'period_lock' => 'Formulir risiko ini telah disahkan (Validasi Admin). Hubungi Admin untuk membuka kunci validasi jika ada koreksi.',
+                'period_lock' => 'Risiko ' . $risk->code . ' sudah dikirim ke Admin (' . $risk->review_status . ') dan terkunci hingga ditinjau atau dikembalikan untuk revisi.',
             ]);
         }
 
@@ -491,11 +581,11 @@ class RiskController extends Controller
                 }
             }
 
-            // Bagian C.1: Pertahankan catatan koreksi Admin sebelumnya secara permanen (last_admin_note)
             if ($priorAdminNote) {
                 $risk->last_admin_note = $priorAdminNote;
             }
-            $risk->review_status = Risk::REVIEW_PENDING;
+            $risk->review_status = Risk::REVIEW_DRAFT;
+            $risk->submitted_at = null;
             $risk->review_note = null;
             $risk->reviewed_by = null;
             $risk->reviewed_at = null;
@@ -520,39 +610,117 @@ class RiskController extends Controller
                 'risk_unit_id' => $risk->risk_unit_id,
                 'actor_id' => $user->id,
                 'actor_role' => 'unit',
-                'action' => RiskHistory::ACTION_REVISED_BY_UNIT,
-                'review_status' => Risk::REVIEW_PENDING,
+                'action' => RiskHistory::ACTION_DRAFT_SAVED,
+                'review_status' => Risk::REVIEW_DRAFT,
                 'note' => count($diff) > 0
-                    ? 'Unit mengirim ulang revisi (' . count($diff) . ' elemen diperbarui).'
-                    : 'Unit mengirim ulang formulir risiko untuk Validasi Admin.',
+                    ? 'Perubahan draf disimpan di Buku Unit (' . count($diff) . ' elemen diperbarui, belum dikirim ke Admin).'
+                    : 'Draf risiko diperbarui di Buku Unit (belum dikirim ke Admin).',
                 'changed_fields' => $diff,
             ]);
         });
 
-        // Bagian A.1: Notifikasi aksi pada lonceng Unit otomatis hilang setelah unit menyelesaikan revisi
-        SystemNotification::resolveUnitActionsForRisk($risk->id);
+        return redirect()->route('risks.index', ['period_year' => $period->year])
+            ->with('ok', 'Perubahan risiko ' . $risk->code . ' berhasil disimpan sebagai draf di Buku Unit. Tekan "Kirim ke Admin" bila sudah siap divalidasi.')
+            ->with('saved_risk_ids', [$risk->id]);
+    }
 
-        // Bagian A.2: Kirim notifikasi aksi hanya ke Admin
-        $unitName = $user->riskUnit?->name ?? $risk->riskUnit?->name ?? $user->name;
+    public function submitToAdmin(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless(! $user->isAdmin(), 403);
+
+        $period = $this->resolveSelectedPeriod($request);
+        if (! $period->isOpen()) {
+            return redirect()->route('risks.index', ['period_year' => $period->year])
+                ->withErrors(['period_lock' => 'Periode ' . $period->year . ' berstatus Arsip/Terkunci sehingga draf tidak dapat dikirim ke Admin.']);
+        }
+
+        [$codes, $firstRisk] = DB::transaction(function () use ($user, $period): array {
+            $drafts = Risk::query()
+                ->where(function (Builder $q) use ($period) {
+                    $q->where('risk_period_id', $period->id)
+                        ->orWhereNull('risk_period_id');
+                })
+                ->where(fn (Builder $q) => $this->scopeQueryToUnitUser($q, $user))
+                ->where('review_status', Risk::REVIEW_DRAFT)
+                ->orderBy('id')
+                ->get();
+
+            if ($drafts->isEmpty()) {
+                return [[], null];
+            }
+
+            $codes = [];
+            $first = null;
+            $now = now();
+
+            foreach ($drafts as $draft) {
+                $wasRevision = filled($draft->last_admin_note)
+                    || $draft->histories()
+                        ->whereIn('action', [
+                            RiskHistory::ACTION_REVISION_REQUESTED,
+                            RiskHistory::ACTION_REJECTED,
+                            RiskHistory::ACTION_UNLOCKED,
+                        ])
+                        ->exists();
+
+                $draft->review_status = Risk::REVIEW_PENDING;
+                $draft->submitted_at = $now;
+                $draft->review_note = null;
+                $draft->reviewed_by = null;
+                $draft->reviewed_at = null;
+                $draft->is_unlocked = false;
+                $draft->unlocked_until = null;
+                $draft->save();
+
+                RiskHistory::create([
+                    'risk_id' => $draft->id,
+                    'risk_unit_id' => $draft->risk_unit_id,
+                    'actor_id' => $user->id,
+                    'actor_role' => 'unit',
+                    'action' => $wasRevision ? RiskHistory::ACTION_REVISED_BY_UNIT : RiskHistory::ACTION_SUBMITTED,
+                    'review_status' => Risk::REVIEW_PENDING,
+                    'note' => $wasRevision
+                        ? 'Unit mengirim ulang hasil revisi ke Validasi Admin.'
+                        : 'Unit mengirim draf risiko ke Validasi Admin untuk sasaran ' . ($draft->sk_code ?: $draft->objective_code) . '.',
+                    'changed_fields' => [],
+                ]);
+
+                SystemNotification::resolveUnitActionsForRisk($draft->id);
+
+                $codes[] = $draft->code;
+                $first ??= $draft;
+            }
+
+            return [$codes, $first];
+        });
+
+        if ($codes === []) {
+            return redirect()->route('risks.index', ['period_year' => $period->year])
+                ->withErrors(['submit_admin' => 'Tidak ada risiko berstatus Draf untuk dikirim. Seluruh risiko unit Anda sudah terkirim atau belum ada draf tersimpan.']);
+        }
+
+        $unitName = $user->riskUnit?->name ?? $firstRisk?->riskUnit?->name ?? $user->name;
         SystemNotification::create([
             'for_admin' => true,
             'sender_id' => $user->id,
-            'risk_id' => $risk->id,
+            'risk_id' => $firstRisk?->id,
             'type' => 'submission',
             'requires_action' => true,
-            'title' => 'Revisi Risk Register Masuk: ' . $unitName,
+            'title' => 'Pengajuan Risk Register Masuk: ' . $unitName,
             'message' => sprintf(
-                'Unit %s memperbarui entri risiko %s pada %s WIB dan mengajukan Validasi Admin ulang.',
+                'Unit %s mengirimkan %d entri risiko (%s) pada periode %d (%s WIB) untuk divalidasi.',
                 $unitName,
-                $risk->code,
+                count($codes),
+                implode(', ', $codes),
+                $period->year,
                 now()->format('d/m/Y H:i')
             ),
-            'action_url' => route('risks.index', ['period_year' => $period->year, 'q' => $risk->code]),
+            'action_url' => route('risks.index', ['period_year' => $period->year, 'owner_unit_id' => $firstRisk?->risk_unit_id]),
         ]);
 
         return redirect()->route('risks.index', ['period_year' => $period->year])
-            ->with('ok', 'Risiko ' . $risk->code . ' berhasil diperbarui dan dikirim ulang ke antrean Validasi Admin.')
-            ->with('saved_risk_ids', [$risk->id]);
+            ->with('ok', sprintf('%d risiko (%s) berhasil dikirim ke Admin untuk divalidasi.', count($codes), implode(', ', $codes)));
     }
 
     public function updateMonitoring(Request $request, Risk $risk): RedirectResponse
@@ -575,6 +743,8 @@ class RiskController extends Controller
                 ->with('error_risk_id', $risk->id);
         }
 
+        $fromDocuments = $request->input('source_page') === 'documents';
+
         $monPayload = $request->all();
         $monPayload['next_review_date'] = $this->normalizeDateInput($monPayload['next_review_date'] ?? null);
         $monPayload['approved_at'] = $this->normalizeDateInput($monPayload['approved_at'] ?? null);
@@ -586,18 +756,34 @@ class RiskController extends Controller
             'monitoring_note' => ['nullable', 'string', 'max:2000'],
             'approved_by_name' => ['nullable', 'string', 'max:255'],
             'approved_at' => ['nullable', 'date'],
+            'evidence_url' => ['nullable', 'string', 'max:1000'],
             'actions' => ['nullable', 'array'],
             'actions.*.id' => ['nullable', 'integer'],
             'actions.*.actual_months' => ['nullable', 'array'],
             'actions.*.actual_months.*' => ['integer', 'between:1,12'],
             'actions.*.realization_pct' => ['nullable', 'integer', 'between:0,100'],
             'actions.*.monitoring_note' => ['nullable', 'string', 'max:1000'],
+            'actions.*.evidence_url' => ['nullable', 'string', 'max:1000'],
         ]);
 
-        $monValidator->after(function ($v) use ($request): void {
+        $validatedMainUrl = null;
+        $validatedActionUrls = [];
+
+        $monValidator->after(function ($v) use ($request, $fromDocuments, &$validatedMainUrl, &$validatedActionUrls): void {
             $mainErr = EvidenceUploadValidator::validateFromRequest($request, 'evidence_file');
             if ($mainErr !== null) {
                 $v->errors()->add('evidence_file', $mainErr);
+            }
+
+            $mainUrlCheck = EvidenceUploadValidator::validateUrl($request->input('evidence_url'));
+            if ($mainUrlCheck['error'] !== null) {
+                $v->errors()->add('evidence_url', $mainUrlCheck['error']);
+            } else {
+                $validatedMainUrl = $mainUrlCheck['url'];
+            }
+
+            if ($fromDocuments && ! $request->hasFile('evidence_file') && $validatedMainUrl === null && $mainErr === null && $mainUrlCheck['error'] === null) {
+                $v->errors()->add('evidence_file', 'Pilih berkas bukti dokumen (maksimal 2 MB) atau masukkan tautan dokumen (URL) terlebih dahulu.');
             }
 
             $actionIndexes = array_unique(array_merge(
@@ -609,10 +795,23 @@ class RiskController extends Controller
                 if ($actErr !== null) {
                     $v->errors()->add("actions.$idx.evidence_file", $actErr);
                 }
+
+                $actUrlCheck = EvidenceUploadValidator::validateUrl($request->input("actions.$idx.evidence_url"));
+                if ($actUrlCheck['error'] !== null) {
+                    $v->errors()->add("actions.$idx.evidence_url", $actUrlCheck['error']);
+                } else {
+                    $validatedActionUrls[$idx] = $actUrlCheck['url'];
+                }
             }
         });
 
         if ($monValidator->fails()) {
+            if ($fromDocuments) {
+                return redirect()->route('documents.index', ['period_year' => $period->year])
+                    ->withErrors($monValidator)
+                    ->withInput();
+            }
+
             return redirect()->route('risks.index', [
                 'period_year' => $period->year,
                 'view_tab' => 'monitoring',
@@ -626,8 +825,9 @@ class RiskController extends Controller
 
         $beforeSnapshot = $risk->toArray();
         $uploadedActionDocs = [];
+        $linkUpdated = false;
 
-        DB::transaction(function () use ($request, $risk, $validated, $beforeSnapshot, $user, &$uploadedActionDocs): void {
+        DB::transaction(function () use ($request, $risk, $validated, $beforeSnapshot, $user, $validatedMainUrl, $validatedActionUrls, $fromDocuments, &$uploadedActionDocs, &$linkUpdated): void {
             if ($request->hasFile('evidence_file')) {
                 $file = $request->file('evidence_file');
                 $oldPath = $risk->evidence_path;
@@ -640,6 +840,16 @@ class RiskController extends Controller
                 $risk->evidence_original_name = $file->getClientOriginalName();
                 if ($oldPath && $oldPath !== $storedPath) {
                     StoredEvidence::removeByPath($oldPath);
+                }
+            }
+
+            if ($request->has('evidence_url')) {
+                // Dari halaman Document: jika hanya unggah file tanpa mengisi URL, jangan hapus tautan lama
+                if (! $fromDocuments || $validatedMainUrl !== null) {
+                    if ($risk->evidence_url !== $validatedMainUrl) {
+                        $linkUpdated = true;
+                    }
+                    $risk->evidence_url = $validatedMainUrl;
                 }
             }
 
@@ -661,6 +871,18 @@ class RiskController extends Controller
                     }
                     if (array_key_exists('monitoring_note', $itemData)) {
                         $actionModel->monitoring_note = $itemData['monitoring_note'];
+                    }
+                    if (array_key_exists($idx, $validatedActionUrls) && $request->has("actions.$idx.evidence_url")) {
+                        if ($actionModel->evidence_url !== $validatedActionUrls[$idx]) {
+                            $linkUpdated = true;
+                            $uploadedActionDocs[] = [
+                                'field' => 'action_evidence_url_' . $actionModel->sort_order,
+                                'label' => 'Tautan Bukti Butir #' . $actionModel->sort_order,
+                                'before' => $actionModel->evidence_url ?: '(Kosong)',
+                                'after' => $validatedActionUrls[$idx] ?: '(Kosong)',
+                            ];
+                        }
+                        $actionModel->evidence_url = $validatedActionUrls[$idx];
                     }
                     if ($request->hasFile("actions.$idx.evidence_file")) {
                         $aFile = $request->file("actions.$idx.evidence_file");
@@ -693,7 +915,9 @@ class RiskController extends Controller
             $risk->monitoring_note = $validated['monitoring_note'] ?? $risk->monitoring_note;
             $risk->approved_by_name = $validated['approved_by_name'] ?? $risk->approved_by_name;
             $risk->approved_at = $validated['approved_at'] ?? $risk->approved_at;
-            $risk->review_status = Risk::REVIEW_PENDING;
+            if (! $risk->isDraft()) {
+                $risk->review_status = Risk::REVIEW_PENDING;
+            }
             $risk->save();
 
             $diff = array_merge(
@@ -706,18 +930,21 @@ class RiskController extends Controller
                 'risk_unit_id' => $risk->risk_unit_id,
                 'actor_id' => $user->id,
                 'actor_role' => 'unit',
-                'action' => $uploadedActionDocs !== [] || $request->hasFile('evidence_file')
+                'action' => ($uploadedActionDocs !== [] || $request->hasFile('evidence_file') || $linkUpdated)
                     ? RiskHistory::ACTION_EVIDENCE_UPLOADED
                     : RiskHistory::ACTION_MONITORING_UPDATED,
-                'review_status' => Risk::REVIEW_PENDING,
-                'note' => 'Pembaruan realisasi monitoring (' . $risk->realization_pct . '%) dan dokumen evidence.',
+                'review_status' => $risk->review_status,
+                'note' => 'Pembaruan realisasi monitoring (' . $risk->realization_pct . '%) dan bukti pelaksanaan.',
                 'changed_fields' => $diff,
             ]);
         });
 
-        // Bagian A.4: Pembaruan monitoring pasif tidak dikirim ke lonceng notifikasi; pemantauan difokuskan langsung pada Dashboard/Monitoring
-        // Namun bila unit sebelumnya diminta revisi atas risiko ini, selesaikan notifikasi aksi milik unit
         SystemNotification::resolveUnitActionsForRisk($risk->id);
+
+        if ($fromDocuments) {
+            return redirect()->route('documents.index', ['period_year' => $period->year])
+                ->with('ok', 'Bukti pelaksanaan untuk ' . $risk->code . ' berhasil disimpan.');
+        }
 
         return redirect()->route('risks.index', ['period_year' => $period->year, 'view_tab' => 'monitoring'])
             ->with('ok', 'Laporan monitoring & bukti pelaksanaan untuk ' . $risk->code . ' berhasil disimpan.');
@@ -727,6 +954,7 @@ class RiskController extends Controller
     {
         $user = $request->user();
         abort_unless($user->isAdmin() || $this->userOwnsRisk($user, $risk), 403);
+        abort_if($user->isAdmin() && $risk->isDraft(), 403, 'Dokumen pada risiko berstatus Draf belum dikirim ke Admin.');
 
         $path = $action ? $action->evidence_path : $risk->evidence_path;
         $name = $action ? $action->evidence_original_name : $risk->evidence_original_name;
@@ -759,6 +987,7 @@ class RiskController extends Controller
     public function review(Request $request, Risk $risk): RedirectResponse
     {
         abort_unless($request->user()->isAdmin(), 403);
+        abort_if($risk->isDraft(), 403, 'Risiko berstatus Draf belum dikirim oleh unit kerja untuk divalidasi.');
 
         $status = $request->input('review_status');
         $requiresReviewNote = in_array($status, [Risk::REVIEW_REVISION, Risk::REVIEW_REJECTED], true)
@@ -964,7 +1193,7 @@ class RiskController extends Controller
             'li', 'ii', 'lr', 'ir', 'lt', 'it', 'option', 'action', 'pic', 'due',
             'start_date', 'monitoring_media', 'monitoring_frequency',
             'status', 'realization_pct', 'next_review_date', 'monitoring_note',
-            'approved_by_name', 'approved_at',
+            'approved_by_name', 'approved_at', 'evidence_url',
         ]);
 
         if ($request->filled('risk_unit_id')) {
@@ -988,27 +1217,43 @@ class RiskController extends Controller
             $data['category'] = $catModel->sort_order ?: 1;
         }
 
-        // Bagian D.2, D.3, D.4, D.5: SS 01..08, SK berjenjang (SS01-SK01), 2C teks bebas, 2D teks bebas (RKA)
-        $objectiveModel = null;
-        if (! empty($data['risk_objective_id'])) {
-            $objectiveModel = RiskObjective::find($data['risk_objective_id']);
-        } elseif (! empty($data['sk_code'])) {
-            $objectiveModel = RiskObjective::where('sk_code', $data['sk_code'])->first();
-        }
+        // Resolusi SS-01 s/d SS-08 dan SK unit melalui StrategicObjectiveProvider (siap diganti ke API Triwulan)
+        $unitIdInt = ! empty($data['risk_unit_id']) ? (int) $data['risk_unit_id'] : null;
+        $objectiveModel = $this->objectiveProvider->findObjectiveForUnit(
+            $unitIdInt,
+            $period->id,
+            $data['sk_code'] ?? null,
+            ! empty($data['risk_objective_id']) ? (int) $data['risk_objective_id'] : null
+        );
 
         if ($objectiveModel) {
             $data['risk_objective_id'] = $objectiveModel->id;
-            $data['ss_code'] = ! empty($data['ss_code']) ? $data['ss_code'] : ($objectiveModel->ss_code ?: 'SS 01');
-            $data['sk_code'] = ! empty($data['sk_code']) ? $data['sk_code'] : ($objectiveModel->sk_code ?: $objectiveModel->code);
+            $data['ss_code'] = RiskObjective::normalizeSsCode(
+                ! empty($data['ss_code']) ? $data['ss_code'] : ($objectiveModel->ss_code ?: 'SS-01')
+            );
+            $data['sk_code'] = trim((string) (! empty($data['sk_code']) ? $data['sk_code'] : ($objectiveModel->sk_code ?: $objectiveModel->code)));
             $data['objective_code'] = $data['sk_code'];
-            $data['objective'] = ! empty($data['objective']) ? $data['objective'] : $objectiveModel->name;
-            $data['kpi_indicator'] = ! empty($data['kpi_indicator']) ? $data['kpi_indicator'] : $objectiveModel->kpi_indicator;
+            $data['objective'] = ! empty($data['objective']) ? trim((string) $data['objective']) : $objectiveModel->name;
+            $data['kpi_indicator'] = ! empty($data['kpi_indicator']) ? trim((string) $data['kpi_indicator']) : $objectiveModel->kpi_indicator;
         } else {
-            $data['ss_code'] = ! empty($data['ss_code']) ? $data['ss_code'] : ($risk?->ss_code ?? 'SS 01');
-            $data['sk_code'] = ! empty($data['sk_code']) ? $data['sk_code'] : ($data['objective_code'] ?? $risk?->sk_code ?? 'SS01-SK01');
+            $data['ss_code'] = RiskObjective::normalizeSsCode(! empty($data['ss_code']) ? $data['ss_code'] : ($risk?->ss_code ?? 'SS-01'));
+            $data['sk_code'] = trim((string) (! empty($data['sk_code']) ? $data['sk_code'] : ($data['objective_code'] ?? $risk?->sk_code ?? '')));
+            if ($data['sk_code'] === '') {
+                $available = $this->objectiveProvider->getAvailableUnitObjectives($unitIdInt, $period->id, $risk?->id);
+                $firstAvail = $available->firstWhere('ss_code', $data['ss_code']) ?? $available->first();
+                if ($firstAvail) {
+                    $data['risk_objective_id'] = $firstAvail->id;
+                    $data['ss_code'] = RiskObjective::normalizeSsCode($firstAvail->ss_code);
+                    $data['sk_code'] = $firstAvail->sk_code ?: $firstAvail->code;
+                    $data['objective'] = ! empty($data['objective']) ? trim((string) $data['objective']) : $firstAvail->name;
+                    $data['kpi_indicator'] = ! empty($data['kpi_indicator']) ? trim((string) $data['kpi_indicator']) : $firstAvail->kpi_indicator;
+                }
+            }
             $data['objective_code'] = $data['sk_code'];
-            $data['objective'] = ! empty($data['objective']) ? $data['objective'] : (RiskObjective::SS_CATALOG[$data['ss_code']] ?? 'Sasaran Strategis ' . $data['ss_code']);
-            $data['kpi_indicator'] = ! empty($data['kpi_indicator']) ? $data['kpi_indicator'] : ($risk?->kpi_indicator ?? 'Terjaganya sasaran kinerja layanan unit');
+            $data['objective'] = ! empty($data['objective'])
+                ? trim((string) $data['objective'])
+                : (RiskObjective::ssFullDescription($data['ss_code']) ?: 'Sasaran Strategis ' . $data['ss_code']);
+            $data['kpi_indicator'] = ! empty($data['kpi_indicator']) ? trim((string) $data['kpi_indicator']) : ($risk?->kpi_indicator ?? 'Terjaganya sasaran kinerja layanan unit');
         }
 
         $data['work_program'] = ! empty($data['work_program']) ? trim((string) $data['work_program']) : ($risk?->work_program ?? 'Program kerja RKA unit kerja');
@@ -1144,8 +1389,8 @@ class RiskController extends Controller
             'sk_code' => ['required', 'string', 'max:40'],
             'objective' => ['required', 'string'],
             'objective_code' => ['required', 'string', 'max:60'],
-            'kpi_indicator' => ['required', 'string', 'max:255'],
-            'work_program' => ['required', 'string', 'max:500'],
+            'kpi_indicator' => ['required', 'string', 'max:500'],
+            'work_program' => ['required', 'string', 'max:1000'],
             'owner' => ['required', 'string', 'max:255'],
             'related_unit' => ['required', 'string', 'max:255'],
             'raci_r' => ['required', 'string', 'max:255'],
@@ -1181,19 +1426,24 @@ class RiskController extends Controller
             'realization_pct' => ['required', 'integer', 'between:0,100'],
             'approved_by_name' => ['nullable', 'string', 'max:255'],
             'approved_at' => ['nullable', 'date'],
+            'evidence_url' => ['nullable', 'string', 'max:1000'],
         ], [
-            'risk_category_id.required' => 'Nomor 4 Kategori Risiko (KR) wajib dipilih.',
-            'risk_unit_id.required' => 'Nomor 1 Unit Kerja wajib dipilih dari direktori aktif.',
-            'ss_code.required' => 'Kode Sasaran Strategis (SS 01 s/d SS 08) wajib dipilih.',
+            'risk_category_id.required' => 'Kategori Risiko (KR) wajib dipilih.',
+            'risk_unit_id.required' => 'Unit Kerja wajib dipilih dari direktori aktif.',
+            'ss_code.required' => 'Kode Sasaran Strategis (SS-01 s/d SS-08) wajib dipilih.',
             'sk_code.required' => 'Kode Sasaran Kinerja (SK) wajib dipilih.',
             'kpi_indicator.required' => 'Indikator Kinerja Sasaran (2C) wajib diisi.',
             'work_program.required' => 'Program Kerja RKA (2D) wajib diisi.',
-            'event.required' => 'Nomor 3 Peristiwa Risiko wajib diisi.',
-            'cause.required' => 'Nomor 5 Penyebab Risiko wajib diisi.',
-            'source.required' => 'Nomor 6 Sumber Risiko wajib dipilih.',
-            'impact_desc.required' => 'Nomor 7 Dampak / Konsekuensi (Risk Impact) wajib diisi.',
-            'owner.required' => 'Nomor 8A Pemilik Risiko wajib diisi.',
-            'related_unit.required' => 'Nomor 8B Unit Kerja Terkait wajib dipilih.',
+            'event.required' => 'Peristiwa Risiko wajib diisi.',
+            'cause.required' => 'Penyebab Risiko wajib diisi.',
+            'source.required' => 'Sumber Risiko wajib dipilih.',
+            'impact_desc.required' => 'Dampak / Konsekuensi (Risk Impact) wajib diisi.',
+            'owner.required' => 'Pemilik Risiko wajib diisi.',
+            'related_unit.required' => 'Unit Kerja Terkait wajib dipilih.',
+            'raci_r.required' => 'Matriks RACI - Responsible (R) wajib dipilih.',
+            'raci_a.required' => 'Matriks RACI - Accountable (A) wajib dipilih.',
+            'raci_c.required' => 'Matriks RACI - Consulted (C) wajib dipilih.',
+            'raci_i.required' => 'Matriks RACI - Informed (I) wajib dipilih.',
             'action.required_if' => 'Rencana perlakuan / tindakan mitigasi wajib diisi untuk strategi yang dipilih.',
             'pic.required_if' => 'PIC Penanggung Jawab Pelaksanaan wajib dipilih.',
             'due.required_if' => 'Target waktu selesai wajib diisi.',
@@ -1205,10 +1455,30 @@ class RiskController extends Controller
             'status.required' => 'Status keseluruhan risiko wajib dipilih.',
         ]);
 
-        $validator->after(function ($validator) use ($data, $request): void {
+        $validatedEvidenceUrl = null;
+        $validator->after(function ($validator) use ($data, $request, $risk, $period, &$validatedEvidenceUrl): void {
             $evidenceError = EvidenceUploadValidator::validateFromRequest($request, 'evidence_file');
             if ($evidenceError !== null) {
                 $validator->errors()->add('evidence_file', $evidenceError);
+            }
+
+            $urlCheck = EvidenceUploadValidator::validateUrl($data['evidence_url'] ?? null);
+            if ($urlCheck['error'] !== null) {
+                $validator->errors()->add('evidence_url', $urlCheck['error']);
+            } else {
+                $validatedEvidenceUrl = $urlCheck['url'];
+            }
+
+            // Aturan 1.3: SK tidak boleh dipakai dua kali oleh unit yang sama pada periode yang sama
+            $skCodeVal = trim((string) ($data['sk_code'] ?? ''));
+            $unitIdVal = ! empty($data['risk_unit_id']) ? (int) $data['risk_unit_id'] : null;
+            if ($skCodeVal !== '' && $unitIdVal !== null) {
+                if ($this->objectiveProvider->isSkCodeUsed($unitIdVal, $period->id, $skCodeVal, $risk?->id)) {
+                    $validator->errors()->add(
+                        'sk_code',
+                        'Sasaran Kinerja ' . $skCodeVal . ' sudah digunakan oleh risiko lain pada unit dan periode ' . $period->year . '. Pilih Sasaran Kinerja (SK) lain yang masih tersedia.'
+                    );
+                }
             }
 
             $li = $data['li'] ?? null;
@@ -1233,6 +1503,7 @@ class RiskController extends Controller
         });
 
         $validated = $validator->validate();
+        $validated['evidence_url'] = $validatedEvidenceUrl;
         if (($validated['option'] ?? null) === 'Accepting') {
             $validated['action'] = ($validated['action'] ?? null) ?: null;
             $validated['pic'] = ($validated['pic'] ?? null) ?: null;
@@ -1289,7 +1560,7 @@ class RiskController extends Controller
     {
         $user = $request->user();
         abort_unless(! $user->isAdmin() && $this->userOwnsRisk($user, $risk), 403);
-        abort_if($risk->isLockedByApproval(), 403, 'Risiko yang telah disahkan tidak dapat dihapus.');
+        abort_if($risk->isLockedForUnitEdit(), 403, 'Risiko yang sudah dikirim ke Admin atau telah disahkan tidak dapat dihapus.');
 
         $year = $risk->riskPeriod?->year;
         $code = $risk->code;
@@ -1442,13 +1713,14 @@ class RiskController extends Controller
             ], ';');
 
             foreach ($risks as $r) {
-                $docNames = collect([$r->evidence_original_name])
+                $docNames = collect([$r->evidence_original_name, $r->evidence_url])
                     ->merge($r->mitigationActions->pluck('evidence_original_name'))
+                    ->merge($r->mitigationActions->pluck('evidence_url'))
                     ->filter()
                     ->implode(', ');
 
                 fputcsv($o, [
-                    $period->year, $r->code, $r->riskUnit?->name, $r->ss_code, $r->sk_code ?: $r->objective_code, $r->kpi_indicator, $r->work_program,
+                    $period->year, $r->code, $r->riskUnit?->name, $r->ssDropdownLabel(), ($r->sk_code ?: $r->objective_code) . ' - ' . $r->objective, $r->kpi_indicator, $r->work_program,
                     $r->event, $r->category_name, $r->cause, $r->source, $r->impact_desc,
                     $r->owner, $r->related_unit, $r->raci_r, $r->raci_a, $r->raci_c, $r->raci_i,
                     $r->li, $r->ii, $r->inherent_score, Risk::level($r->inherent_score)[0],
@@ -1512,7 +1784,7 @@ class RiskController extends Controller
 
         $commonFilters = $request->validate([
             'category' => ['nullable', 'integer', 'min:1'],
-            'review_status' => ['nullable', Rule::in(['pending', Risk::REVIEW_UNREVIEWED, Risk::REVIEW_PENDING, Risk::REVIEW_REVISION, Risk::REVIEW_APPROVED, Risk::REVIEW_REJECTED])],
+            'review_status' => ['nullable', Rule::in(['pending', Risk::REVIEW_DRAFT, Risk::REVIEW_UNREVIEWED, Risk::REVIEW_PENDING, Risk::REVIEW_REVISION, Risk::REVIEW_APPROVED, Risk::REVIEW_REJECTED])],
             'appetite' => ['nullable', Rule::in(['within', 'outside'])],
             'monitoring' => ['nullable', Rule::in(['overdue'])],
             'q' => ['nullable', 'string', 'max:120'],
@@ -1530,6 +1802,7 @@ class RiskController extends Controller
             ]);
 
             $query
+                ->where('review_status', '!=', Risk::REVIEW_DRAFT)
                 ->when($adminFilters['unit_id'] ?? null, fn (Builder $q, $unitId) => $q->where('user_id', $unitId))
                 ->when($adminFilters['owner_unit_id'] ?? null, fn (Builder $q, $ownerUnitId) => $q->where('risk_unit_id', $ownerUnitId));
         }
@@ -1544,6 +1817,8 @@ class RiskController extends Controller
                 $like = '%' . trim($term) . '%';
                 $q->where(function (Builder $sub) use ($like): void {
                     $sub->where('code', 'like', $like)
+                        ->orWhere('ss_code', 'like', $like)
+                        ->orWhere('sk_code', 'like', $like)
                         ->orWhere('event', 'like', $like)
                         ->orWhere('objective', 'like', $like)
                         ->orWhere('work_program', 'like', $like)

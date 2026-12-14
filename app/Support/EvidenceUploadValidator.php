@@ -9,11 +9,13 @@ class EvidenceUploadValidator
 {
     public const ALLOWED_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'];
 
-    public const MAX_BYTES = 5242880; // 5 MB
+    public const MAX_BYTES = 2097152; // 2 MB
 
-    public const FORMAT_ERROR_MESSAGE = 'Berkas bukti dokumen harus berformat: pdf, doc, docx, xls, xlsx, jpg, jpeg, png. Ukuran maksimal 5 MB.';
+    public const FORMAT_ERROR_MESSAGE = 'Berkas bukti dokumen harus berformat: pdf, doc, docx, xls, xlsx, jpg, jpeg, png. Ukuran maksimal 2 MB.';
 
-    public const SIZE_ERROR_MESSAGE = 'Ukuran berkas bukti dokumen melebihi batas maksimal 5 MB. Format yang diterima: pdf, doc, docx, xls, xlsx, jpg, jpeg, png.';
+    public const SIZE_ERROR_MESSAGE = 'Ukuran berkas bukti dokumen melebihi batas maksimal 2 MB. Format yang diterima: pdf, doc, docx, xls, xlsx, jpg, jpeg, png.';
+
+    public const URL_ERROR_MESSAGE = 'Format tautan bukti dokumen tidak valid. Gunakan URL lengkap yang diawali http:// atau https:// (misalnya tautan Google Drive).';
 
     /**
      * Memeriksa file bukti pada request (termasuk kegagalan upload level PHP seperti UPLOAD_ERR_INI_SIZE)
@@ -27,7 +29,7 @@ class EvidenceUploadValidator
                 return self::SIZE_ERROR_MESSAGE;
             }
 
-            return 'Berkas bukti dokumen gagal diunggah sempurna. Silakan pilih ulang berkas (maksimal 5 MB).';
+            return 'Berkas bukti dokumen gagal diunggah sempurna. Silakan pilih ulang berkas (maksimal 2 MB).';
         }
 
         if (! $request->hasFile($inputKey)) {
@@ -42,6 +44,37 @@ class EvidenceUploadValidator
         return self::validateFile($file);
     }
 
+    /**
+     * Memvalidasi tautan eksternal bukti dokumen (Google Drive / repositori).
+     *
+     * @return array{url: ?string, error: ?string}
+     */
+    public static function validateUrl(?string $rawUrl): array
+    {
+        $trimmed = trim((string) ($rawUrl ?? ''));
+        if ($trimmed === '') {
+            return ['url' => null, 'error' => null];
+        }
+
+        if (mb_strlen($trimmed) > 1000) {
+            return ['url' => null, 'error' => 'Panjang tautan bukti dokumen maksimal 1000 karakter.'];
+        }
+
+        if (! filter_var($trimmed, FILTER_VALIDATE_URL)) {
+            return ['url' => null, 'error' => self::URL_ERROR_MESSAGE];
+        }
+
+        $parts = parse_url($trimmed);
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = trim((string) ($parts['host'] ?? ''));
+
+        if (! in_array($scheme, ['http', 'https'], true) || $host === '' || ! str_contains($host, '.')) {
+            return ['url' => null, 'error' => self::URL_ERROR_MESSAGE];
+        }
+
+        return ['url' => $trimmed, 'error' => null];
+    }
+
     public static function validateFile(UploadedFile $file): ?string
     {
         if (! $file->isValid()) {
@@ -49,7 +82,7 @@ class EvidenceUploadValidator
                 return self::SIZE_ERROR_MESSAGE;
             }
 
-            return 'Berkas bukti dokumen tidak valid atau gagal diunggah. Pastikan ukuran maksimal 5 MB.';
+            return 'Berkas bukti dokumen tidak valid atau gagal diunggah. Pastikan ukuran maksimal 2 MB.';
         }
 
         $size = (int) $file->getSize();
@@ -87,18 +120,15 @@ class EvidenceUploadValidator
         $detectedMime = strtolower((string) ($file->getMimeType() ?? ''));
 
         $signatureValid = match ($ext) {
-            // Menerima baik PDF penuh dari aplikasi maupun PDF minimal standar (%PDF-1.x)
             'pdf' => str_starts_with($trimmedHead, '%PDF-')
                 || str_contains($head, '%PDF-')
                 || $detectedMime === 'application/pdf',
-            // Kontainer ZIP OpenXML (.docx / .xlsx)
             'docx' => str_starts_with($head, "PK\x03\x04")
                 || str_starts_with($head, "PK\x05\x06")
                 || $detectedMime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             'xlsx' => str_starts_with($head, "PK\x03\x04")
                 || str_starts_with($head, "PK\x05\x06")
                 || $detectedMime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            // Dokumen Office klasik (.doc / .xls)
             'doc' => str_starts_with($head, "\xD0\xCF\x11\xE0")
                 || str_starts_with($trimmedHead, '{\\rtf')
                 || in_array($detectedMime, ['application/msword', 'application/vnd.ms-office', 'application/rtf'], true),

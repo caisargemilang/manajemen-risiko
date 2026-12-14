@@ -325,8 +325,9 @@
                         $tarCode = Risk::matrixCode($r->target_likelihood, $r->target_impact);
                         $outside = Risk::isOutsideAppetite((int) $r->lr, (int) $r->ir);
                         $execPct = (int) ($r->control_execution ?? 0);
-                        $docNames = collect([$r->evidence_original_name])
+                        $docNames = collect([$r->evidence_original_name, $r->evidence_url])
                             ->merge($r->mitigationActions->pluck('evidence_original_name'))
+                            ->merge($r->mitigationActions->pluck('evidence_url'))
                             ->filter()
                             ->unique()
                             ->implode(', ');
@@ -353,14 +354,17 @@
                         </td>
                         <td>
                             <div style="font-family:ui-monospace,Consolas,monospace;font-size:6.6pt;font-weight:700;color:#0F766E;">
-                                {{ ($r->ss_code ?: 'SS 01') . ' · ' . ($r->sk_code ?: $r->objective_code ?: '-') }}
+                                {{ $r->ssDropdownLabel() }} · {{ $r->sk_code ?: $r->objective_code ?: '-' }}
                             </div>
-                            <div style="font-size:6.7pt;"><span class="field-label">2C:</span> {{ $r->kpi_indicator ?: '-' }}</div>
+                            @if ($r->objective)
+                                <div style="font-size:6.6pt;color:#0f172a;font-weight:600;margin-top:1px;">{{ \Illuminate\Support\Str::limit($r->objective, 95) }}</div>
+                            @endif
+                            <div style="font-size:6.7pt;"><span class="field-label">3C:</span> {{ $r->kpi_indicator ?: '-' }}</div>
                             @if ($r->work_program)
-                                <div style="margin-top:1px;font-size:6.6pt;color:#334155;"><span class="field-label">2D (RKA):</span> {{ $r->work_program }}</div>
+                                <div style="margin-top:1px;font-size:6.6pt;color:#334155;"><span class="field-label">3D (RKA):</span> {{ $r->work_program }}</div>
                             @endif
                             <div style="margin-top:2px;border-top:0.5px dashed #cbd5e1;padding-top:2px;">
-                                <span class="field-label">3. Peristiwa:</span> {{ $r->event }}
+                                <span class="field-label">Peristiwa:</span> {{ $r->event }}
                             </div>
                         </td>
                         <td>

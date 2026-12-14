@@ -19,6 +19,7 @@ class RiskMitigationAction extends Model
         'monitoring_note',
         'evidence_path',
         'evidence_original_name',
+        'evidence_url',
     ];
 
     protected $casts = [

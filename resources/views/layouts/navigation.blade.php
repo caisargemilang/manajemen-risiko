@@ -77,8 +77,8 @@
                             <p class="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white">Notifikasi Aktif</p>
                             <p class="text-[11px] text-slate-600 dark:text-slate-300"><span class="font-mono font-bold" x-text="unreadCount"></span> aktif pada lonceng</p>
                         </div>
-                        <a href="{{ route('notifications.index') }}" class="text-xs font-semibold text-[#0F766E] underline underline-offset-4 dark:text-teal-300">
-                            Pusat Notifikasi
+                        <a href="{{ Auth::user()->isAdmin() ? route('admin.announcements.index') : route('posts.index') }}" class="text-xs font-semibold text-[#0F766E] underline underline-offset-4 dark:text-teal-300">
+                            Lihat Posts
                         </a>
                     </div>
 
@@ -88,8 +88,8 @@
                         </template>
                         <template x-for="item in items" :key="item.id">
                             <div class="transition-colors hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                                <a :href="item.action_url || '{{ route('notifications.index') }}'"
-                                   @click.prevent="handleClick(item, '{{ route('notifications.index') }}')"
+                                <a :href="item.action_url || '{{ Auth::user()->isAdmin() ? route('admin.announcements.index') : route('posts.index') }}'"
+                                   @click.prevent="handleClick(item, '{{ Auth::user()->isAdmin() ? route('admin.announcements.index') : route('posts.index') }}')"
                                    class="block px-4 py-3">
                                     <div class="flex items-start justify-between gap-2">
                                         <p class="text-xs font-bold text-slate-950 dark:text-white" x-text="item.title"></p>
@@ -146,9 +146,6 @@
                             Report {{ request('period_year', $navYear) }} (.xlsx)
                         </x-dropdown-link>
                     </div>
-                    <x-dropdown-link :href="route('notifications.index')">
-                        Pusat Notifikasi ({{ $navUnread }} Aktif)
-                    </x-dropdown-link>
                     <x-dropdown-link :href="route('profile.edit')">
                         Profil &amp; Kata Sandi
                     </x-dropdown-link>

@@ -12,6 +12,7 @@ class Risk extends Model
 {
     protected $guarded = [];
 
+    public const REVIEW_DRAFT = 'Draf';
     public const REVIEW_UNREVIEWED = 'Belum Ditinjau';
     public const REVIEW_PENDING = 'Menunggu Review';
     public const REVIEW_REVISION = 'Perlu Revisi';
@@ -81,6 +82,7 @@ class Risk extends Model
         'start_date' => 'date',
         'next_review_date' => 'date',
         'approved_at' => 'date',
+        'submitted_at' => 'datetime',
         'reviewed_at' => 'datetime',
         'unlocked_until' => 'datetime',
         'control_execution' => 'integer',
@@ -98,7 +100,7 @@ class Risk extends Model
         6 => ['KR-06', 'Keuangan & Anggaran'],
         7 => ['KR-07', 'Hukum, Kepatuhan & Tata Kelola'],
         8 => ['KR-08', 'Teknologi Informasi & Data'],
-        9 => ['KR-09', 'Operasional, Sarpras & K3'],
+        9 => ['KR-09', 'Operasional, Sarpras, K3 & Lingkungan'],
         10 => ['KR-10', 'Reputasi, Stakeholder & Kemitraan'],
     ];
 
@@ -410,16 +412,68 @@ class Risk extends Model
         return $code;
     }
 
+    public function isDraft(): bool
+    {
+        return $this->review_status === self::REVIEW_DRAFT;
+    }
+
+    public function isSentToAdmin(): bool
+    {
+        return ! $this->isDraft();
+    }
+
+    public function hasActiveUnlock(): bool
+    {
+        if (! $this->is_unlocked) {
+            return false;
+        }
+
+        return $this->unlocked_until === null || now()->lte($this->unlocked_until);
+    }
+
     public function isLockedByApproval(): bool
     {
         if ($this->review_status !== self::REVIEW_APPROVED) {
             return false;
         }
 
-        if ($this->is_unlocked) {
-            return $this->unlocked_until !== null && now()->gt($this->unlocked_until);
+        return ! $this->hasActiveUnlock();
+    }
+
+    /**
+     * Setelah dikirim ke Admin (Menunggu Review / Belum Ditinjau / Disetujui),
+     * unit terkunci dari edit bebas kecuali dikembalikan Admin (Perlu Revisi / Ditolak)
+     * atau dibuka kunci secara eksplisit oleh Admin.
+     */
+    public function isLockedForUnitEdit(): bool
+    {
+        if ($this->isDraft()) {
+            return false;
         }
 
-        return true;
+        if (in_array($this->review_status, [self::REVIEW_REVISION, self::REVIEW_REJECTED], true)) {
+            return false;
+        }
+
+        return ! $this->hasActiveUnlock();
+    }
+
+    public function hasAnyEvidence(): bool
+    {
+        return filled($this->evidence_path) || filled($this->evidence_url);
+    }
+
+    public function ssDropdownLabel(): string
+    {
+        return RiskObjective::ssDropdownLabel($this->ss_code);
+    }
+
+    public function ssFullDescription(): string
+    {
+        if ($this->relationLoaded('riskObjective') && $this->riskObjective && filled($this->riskObjective->ss_name)) {
+            return (string) $this->riskObjective->ss_name;
+        }
+
+        return RiskObjective::ssFullDescription($this->ss_code);
     }
 }

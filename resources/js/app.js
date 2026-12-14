@@ -439,7 +439,7 @@ Alpine.data('notificationBell', (config = {}) => ({
         }
     },
     async handleClick(item, fallbackUrl) {
-        const target = item.action_url || fallbackUrl || '/notifications';
+        const target = item.action_url || fallbackUrl || '/posts';
         const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
 
         if (!item.requires_action && item.read_url) {
@@ -478,28 +478,60 @@ const validateEvidenceInputElement = (fileInput) => {
         return '';
     }
     const file = fileInput.files[0];
-    const maxBytes = 5 * 1024 * 1024;
+    const maxBytes = 2 * 1024 * 1024;
     const allowed = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'jpg', 'jpeg', 'png'];
     const parts = String(file.name || '').split('.');
     const ext = parts.length > 1 ? parts.pop().toLowerCase() : '';
 
     if (!ext || !allowed.includes(ext)) {
-        return 'Berkas bukti dokumen harus berformat: pdf, doc, docx, xls, xlsx, jpg, jpeg, png. Ukuran maksimal 5 MB.';
+        return 'Berkas bukti dokumen harus berformat: pdf, doc, docx, xls, xlsx, jpg, jpeg, png. Ukuran maksimal 2 MB.';
     }
     if (file.size <= 0) {
         return 'Berkas bukti dokumen kosong (0 byte). Unggah berkas yang berisi data valid.';
     }
     if (file.size > maxBytes) {
-        return 'Ukuran berkas bukti dokumen melebihi batas maksimal 5 MB. Format yang diterima: pdf, doc, docx, xls, xlsx, jpg, jpeg, png.';
+        return 'Ukuran berkas bukti dokumen melebihi batas maksimal 2 MB. Format yang diterima: pdf, doc, docx, xls, xlsx, jpg, jpeg, png.';
     }
 
     return '';
 };
 
+const validateEvidenceUrlValue = (rawValue) => {
+    const val = String(rawValue ?? '').trim();
+    if (!val) {
+        return '';
+    }
+    if (val.length > 1000) {
+        return 'Panjang tautan bukti dokumen maksimal 1000 karakter.';
+    }
+    try {
+        const parsed = new URL(val);
+        const validScheme = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+        const validHost = Boolean(parsed.hostname) && parsed.hostname.includes('.');
+        if (!validScheme || !validHost) {
+            return 'Format tautan bukti dokumen tidak valid. Gunakan URL lengkap yang diawali http:// atau https:// (misalnya tautan Google Drive).';
+        }
+        return '';
+    } catch (_) {
+        return 'Format tautan bukti dokumen tidak valid. Gunakan URL lengkap yang diawali http:// atau https:// (misalnya tautan Google Drive).';
+    }
+};
+
 Alpine.data('monitoringForm', (config = {}) => ({
     errorMsg: config.initialError || '',
     checkFile(event) {
-        const msg = validateEvidenceInputElement(event?.target);
+        const input = event?.target;
+        const msg = validateEvidenceInputElement(input);
+        this.errorMsg = msg;
+        if (msg) {
+            if (input instanceof HTMLInputElement) {
+                input.value = '';
+            }
+            window.dispatchEvent(new CustomEvent('monitoring-client-error', { detail: msg }));
+        }
+    },
+    checkUrl(event) {
+        const msg = validateEvidenceUrlValue(event?.target?.value);
         this.errorMsg = msg;
         if (msg) {
             window.dispatchEvent(new CustomEvent('monitoring-client-error', { detail: msg }));
@@ -511,6 +543,17 @@ Alpine.data('monitoringForm', (config = {}) => ({
         const fileInputs = Array.from(form.querySelectorAll('input[type="file"]'));
         for (const input of fileInputs) {
             const msg = validateEvidenceInputElement(input);
+            if (msg) {
+                event.preventDefault();
+                this.errorMsg = msg;
+                window.dispatchEvent(new CustomEvent('monitoring-client-error', { detail: msg }));
+                input.focus();
+                return;
+            }
+        }
+        const urlInputs = Array.from(form.querySelectorAll('input[name="evidence_url"], input[name$="[evidence_url]"]'));
+        for (const input of urlInputs) {
+            const msg = validateEvidenceUrlValue(input.value);
             if (msg) {
                 event.preventDefault();
                 this.errorMsg = msg;
@@ -551,17 +594,21 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     editing: Boolean(config.editing),
     objectivesCatalog: config.objectivesCatalog || [],
     ssCatalog: config.ssCatalog || {},
+    ssShortCatalog: config.ssShortCatalog || {},
+    ssKpiCatalog: config.ssKpiCatalog || {},
 
-    // RR-1: SS 01..SS 08 -> SK berjenjang -> 2C teks bebas -> 2D teks bebas RKA -> RACI
-    ssCode: config.values?.ssCode || 'SS 01',
+    // RR-1: Matriks RACI -> Unit -> SS-01..SS-08 -> SK unit berjenjang -> 2C dropdown+bebas -> 2D RKA
+    ssCode: config.values?.ssCode || 'SS-01',
     skCode: config.values?.skCode || '',
     selectedObjectiveId: String(config.values?.riskObjectiveId ?? ''),
     objectiveName: config.values?.objective ?? '',
     objectiveCode: config.values?.objectiveCode ?? '',
     kpiIndicator: config.values?.kpiIndicator ?? '',
+    kpiSelectVal: '',
     kpiHint: '',
     kpiDirty: Boolean(config.values?.kpiIndicator),
     workProgram: config.values?.workProgram ?? '',
+    workProgramHint: '',
     eventText: config.values?.event ?? '',
     causeText: config.values?.cause ?? '',
     impactText: config.values?.impactDesc ?? '',
@@ -574,7 +621,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     raciI: config.values?.raciI ?? '',
     categoryIdVal: String(config.values?.riskCategoryId ?? ''),
 
-    // RR-2 Analisis, Kontrol, Residual, Perlakuan (E.1), & Skor Risk After Mitigation
+    // RR-2 Analisis, Kontrol, Residual, Perlakuan (E.1), Evidence (2 MB / Link), & Skor Risk After Mitigation
     li: Number(config.values?.li ?? 3),
     ii: Number(config.values?.ii ?? 3),
     controlAvailability: config.values?.controlAvailability || 'Ada (Formal)',
@@ -593,6 +640,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     monitoringMedia: config.values?.monitoringMedia || 'Rapat Evaluasi Triwulan & Laporan Unit',
     monitoringFrequency: config.values?.monitoringFrequency || 'Triwulan',
     status: config.values?.status || 'Belum Dilaksanakan',
+    evidenceUrl: config.values?.evidenceUrl ?? '',
     lt: Number(config.values?.lt ?? 2),
     it: Number(config.values?.it ?? 2),
     approvedByName: config.values?.approvedByName ?? '',
@@ -623,13 +671,14 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         }
 
         if (!this.ssCode && this.objectivesCatalog.length > 0) {
-            this.ssCode = this.objectivesCatalog[0].ss_code || 'SS 01';
+            this.ssCode = this.objectivesCatalog[0].ss_code || 'SS-01';
         }
         const matchingSk = this.skOptions();
         if (!this.skCode && matchingSk.length > 0) {
             this.skCode = matchingSk[0].sk_code;
         }
         this.syncSelectedSk(false);
+        this.syncKpiSelectFromValue();
         this.syncAutoSkipResidual();
         this.$nextTick(() => this.syncDomFromState());
 
@@ -646,8 +695,13 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     syncDomFromState() {
         if (!(this.$root instanceof HTMLElement)) return;
         const bindings = [
+            ['#f_raci_r', this.raciR],
+            ['#f_raci_a', this.raciA],
+            ['#f_raci_c', this.raciC],
+            ['#f_raci_i', this.raciI],
             ['#f_ss_code', this.ssCode],
             ['#f_sk_code', this.skCode],
+            ['#f_kpi_select', this.kpiSelectVal],
             ['#f_risk_category_id', this.categoryIdVal],
             ['#f_source', this.sourceVal],
             ['#f_related_unit', this.relatedUnitVal],
@@ -678,6 +732,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
             ['#f_start_date', this.startDateDisplay],
             ['#f_due', this.dueDateDisplay],
             ['#f_approved_at', this.approvedAtDisplay],
+            ['#f_evidence_url', this.evidenceUrl],
         ];
         dateInputs.forEach(([sel, val]) => {
             const el = this.$root.querySelector(sel);
@@ -695,28 +750,66 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     },
 
     skOptions() {
-        const list = this.objectivesCatalog.filter((o) => !this.ssCode || o.ss_code === this.ssCode);
-        return list.length > 0 ? list : this.objectivesCatalog;
+        return this.objectivesCatalog.filter((o) => !this.ssCode || o.ss_code === this.ssCode);
+    },
+
+    kpiOptions() {
+        const base = Array.isArray(this.ssKpiCatalog?.[this.ssCode]) ? [...this.ssKpiCatalog[this.ssCode]] : [];
+        if (this.kpiHint && !base.includes(this.kpiHint)) {
+            base.unshift(this.kpiHint);
+        }
+        return base;
+    },
+
+    syncKpiSelectFromValue() {
+        const cur = String(this.kpiIndicator || '').trim();
+        if (!cur) {
+            this.kpiSelectVal = '';
+            return;
+        }
+        const opts = this.kpiOptions();
+        if (opts.includes(cur)) {
+            this.kpiSelectVal = cur;
+        } else {
+            this.kpiSelectVal = '__custom__';
+        }
+    },
+
+    onKpiSelectChange() {
+        if (this.kpiSelectVal === '__custom__') {
+            this.kpiDirty = true;
+            this.$nextTick(() => this.$root?.querySelector('#f_kpi_indicator')?.focus());
+            return;
+        }
+        if (this.kpiSelectVal) {
+            this.kpiIndicator = this.kpiSelectVal;
+            this.kpiDirty = true;
+            this.clearError('kpi_indicator');
+        } else {
+            this.kpiIndicator = '';
+        }
     },
 
     onSsChange() {
         const list = this.skOptions();
-        if (list.length > 0) {
-            this.skCode = list[0].sk_code;
-        } else {
-            this.skCode = '';
-        }
+        this.skCode = list.length > 0 ? list[0].sk_code : '';
         this.syncSelectedSk(true);
+        if (!this.kpiDirty) {
+            this.syncKpiSelectFromValue();
+        }
         this.clearError('ss_code');
+        this.$nextTick(() => this.syncDomFromState());
     },
 
     syncSelectedSk(allowHintPrefill = false) {
         const found = this.objectivesCatalog.find((o) => o.sk_code === this.skCode)
-            || this.objectivesCatalog.find((o) => String(o.id) === String(this.selectedObjectiveId));
+            || (!this.skCode ? null : this.objectivesCatalog.find((o) => String(o.id) === String(this.selectedObjectiveId)));
         if (!found) {
+            this.selectedObjectiveId = '';
             this.objectiveCode = this.skCode;
-            this.objectiveName = this.objectiveName || this.ssCatalog[this.ssCode] || '';
+            this.objectiveName = this.editing ? (this.objectiveName || this.ssCatalog[this.ssCode] || '') : (this.ssCatalog[this.ssCode] || '');
             this.kpiHint = '';
+            this.workProgramHint = '';
             return;
         }
         this.selectedObjectiveId = String(found.id);
@@ -725,8 +818,12 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         this.objectiveCode = this.skCode;
         this.objectiveName = found.name || '';
         this.kpiHint = found.kpi_indicator || '';
+        this.workProgramHint = Array.isArray(found.work_programs) && found.work_programs.length > 0
+            ? String(found.work_programs[0] || '')
+            : '';
         if (allowHintPrefill && !this.kpiDirty && !String(this.kpiIndicator || '').trim() && found.kpi_indicator) {
             this.kpiIndicator = found.kpi_indicator;
+            this.syncKpiSelectFromValue();
         }
         this.clearError('sk_code');
         this.clearError('objective');
@@ -736,7 +833,15 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         if (this.kpiHint) {
             this.kpiIndicator = this.kpiHint;
             this.kpiDirty = true;
+            this.syncKpiSelectFromValue();
             this.clearError('kpi_indicator');
+        }
+    },
+
+    applyWorkProgramHint() {
+        if (this.workProgramHint) {
+            this.workProgram = this.workProgramHint;
+            this.clearError('work_program');
         }
     },
 
@@ -1051,14 +1156,16 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         this.showAllSteps = Boolean(this.readOnlyPlanning);
         this.resetFeedback();
 
-        this.ssCode = d.ssCode || 'SS 01';
+        this.ssCode = d.ssCode || 'SS-01';
         this.skCode = d.skCode || '';
         this.selectedObjectiveId = String(d.riskObjectiveId ?? '');
         this.objectiveName = d.objective ?? '';
         this.objectiveCode = d.objectiveCode ?? '';
         this.kpiIndicator = d.kpiIndicator ?? '';
+        this.kpiSelectVal = '';
         this.kpiDirty = Boolean(d.kpiIndicator);
         this.workProgram = d.workProgram ?? '';
+        this.workProgramHint = '';
         this.eventText = d.event ?? '';
         this.causeText = d.cause ?? '';
         this.impactText = d.impactDesc ?? '';
@@ -1088,6 +1195,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         this.monitoringMedia = d.monitoringMedia || 'Rapat Evaluasi Triwulan & Laporan Unit';
         this.monitoringFrequency = d.monitoringFrequency || 'Triwulan';
         this.status = d.status || 'Belum Dilaksanakan';
+        this.evidenceUrl = d.evidenceUrl ?? '';
         this.lt = Number(d.lt ?? 2);
         this.it = Number(d.it ?? 2);
         this.approvedByName = d.approvedByName ?? '';
@@ -1103,6 +1211,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         }
 
         this.syncSelectedSk(false);
+        this.syncKpiSelectFromValue();
         this.syncAutoSkipResidual();
         this.$nextTick(() => this.syncDomFromState());
     },
@@ -1111,15 +1220,55 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         const msg = validateEvidenceInputElement(fileInput);
         if (msg) {
             this.fieldErrors.evidence_file = msg;
+            if (fileInput instanceof HTMLInputElement) {
+                fileInput.value = '';
+            }
             return false;
         }
-        this.clearError('evidence_file');
-        return true;
+        if (fileInput instanceof HTMLInputElement && fileInput.files && fileInput.files.length > 0) {
+            this.clearError('evidence_file');
+        }
+        return !this.fieldErrors.evidence_file;
     },
 
     validateEvidenceInput(event) {
-        const ok = this.checkEvidenceFile(event?.target);
+        const input = event?.target;
+        if (input instanceof HTMLInputElement && (!input.files || input.files.length === 0)) {
+            this.clearError('evidence_file');
+            this.stepError = '';
+            return;
+        }
+        const ok = this.checkEvidenceFile(input);
         this.stepError = ok ? '' : (this.fieldErrors.evidence_file || '');
+    },
+
+    checkEvidenceUrl() {
+        const msg = validateEvidenceUrlValue(this.evidenceUrl);
+        if (msg) {
+            this.fieldErrors.evidence_url = msg;
+            return false;
+        }
+        this.clearError('evidence_url');
+        return true;
+    },
+
+    scrollToWizardTop() {
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && this.$root instanceof HTMLElement && this.$root.contains(active)) {
+            active.blur();
+        }
+        this.$nextTick(() => {
+            window.requestAnimationFrame(() => {
+                const prefersReduced = Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+                const target = this.$root instanceof HTMLElement ? this.$root : document.getElementById('form-risiko');
+                if (target) {
+                    const topOffset = Math.max(0, Math.round(window.scrollY + target.getBoundingClientRect().top - 76));
+                    window.scrollTo({ top: topOffset, behavior: prefersReduced ? 'auto' : 'smooth' });
+                } else {
+                    window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
+                }
+            });
+        });
     },
 
     canGoTo(step) {
@@ -1128,8 +1277,12 @@ Alpine.data('riskWizard', (configOrId = {}) => {
 
     goTo(step) {
         if (this.canGoTo(step)) {
+            const changed = this.currentStep !== step;
             this.currentStep = step;
             this.stepError = '';
+            if (changed) {
+                this.scrollToWizardTop();
+            }
         }
     },
 
@@ -1212,6 +1365,11 @@ Alpine.data('riskWizard', (configOrId = {}) => {
                 evInput.focus();
                 return false;
             }
+            if (!this.checkEvidenceUrl()) {
+                this.stepError = this.fieldErrors.evidence_url || '';
+                stepElement.querySelector('[name="evidence_url"]')?.focus();
+                return false;
+            }
         }
 
         if (step === 4) {
@@ -1245,6 +1403,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
             this.syncAutoSkipResidual();
             this.furthestStep = Math.max(this.furthestStep, Math.min(step + 1, 4));
             this.currentStep = Math.min(step + 1, 4);
+            this.scrollToWizardTop();
         }
 
         return true;
@@ -1252,7 +1411,12 @@ Alpine.data('riskWizard', (configOrId = {}) => {
 
     back() {
         this.stepError = '';
-        this.currentStep = Math.max(this.currentStep - 1, 1);
+        const prev = Math.max(this.currentStep - 1, 1);
+        const changed = prev !== this.currentStep;
+        this.currentStep = prev;
+        if (changed) {
+            this.scrollToWizardTop();
+        }
     },
 
     submitRisk() {
@@ -1265,7 +1429,15 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         if (evInput && !this.checkEvidenceFile(evInput)) {
             this.currentStep = 3;
             this.stepError = this.fieldErrors.evidence_file || '';
+            this.scrollToWizardTop();
             this.$nextTick(() => evInput.focus());
+            return;
+        }
+        if (!this.checkEvidenceUrl()) {
+            this.currentStep = 3;
+            this.stepError = this.fieldErrors.evidence_url || '';
+            this.scrollToWizardTop();
+            this.$nextTick(() => this.$root.querySelector('[name="evidence_url"]')?.focus());
             return;
         }
 

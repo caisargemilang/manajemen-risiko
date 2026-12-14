@@ -27,6 +27,7 @@ class DocumentController extends Controller
             ->where(function (Builder $q) use ($selectedPeriod) {
                 $q->where('risk_period_id', $selectedPeriod->id)->orWhereNull('risk_period_id');
             })
+            ->when($isAdmin, fn (Builder $q) => $q->where('review_status', '!=', Risk::REVIEW_DRAFT))
             ->when(! $isAdmin, function (Builder $q) use ($user) {
                 $q->where(function (Builder $sub) use ($user) {
                     $sub->where('user_id', $user->id);
@@ -45,12 +46,29 @@ class DocumentController extends Controller
                 $documents->push((object) [
                     'risk' => $risk,
                     'action' => null,
-                    'kind' => 'Dokumen Umum / Evaluasi Risiko',
+                    'is_link' => false,
+                    'kind' => 'Berkas Dokumen Utama / Evaluasi Risiko',
                     'name' => $risk->evidence_original_name ?: basename($risk->evidence_path),
                     'unit_name' => $risk->riskUnit?->name ?? '-',
                     'updated_at' => $risk->updated_at,
                     'view_url' => route('risks.evidence.download', ['risk' => $risk, 'view' => 1]),
                     'download_url' => route('risks.evidence.download', ['risk' => $risk]),
+                    'external_url' => null,
+                ]);
+            }
+
+            if ($risk->evidence_url) {
+                $documents->push((object) [
+                    'risk' => $risk,
+                    'action' => null,
+                    'is_link' => true,
+                    'kind' => 'Tautan Dokumen Utama (Link Eksternal)',
+                    'name' => $risk->evidence_url,
+                    'unit_name' => $risk->riskUnit?->name ?? '-',
+                    'updated_at' => $risk->updated_at,
+                    'view_url' => $risk->evidence_url,
+                    'download_url' => null,
+                    'external_url' => $risk->evidence_url,
                 ]);
             }
 
@@ -59,12 +77,29 @@ class DocumentController extends Controller
                     $documents->push((object) [
                         'risk' => $risk,
                         'action' => $act,
-                        'kind' => 'Bukti Butir Mitigasi #' . $act->sort_order,
+                        'is_link' => false,
+                        'kind' => 'Berkas Bukti Butir Mitigasi #' . $act->sort_order,
                         'name' => $act->evidence_original_name ?: basename($act->evidence_path),
                         'unit_name' => $risk->riskUnit?->name ?? '-',
                         'updated_at' => $act->updated_at,
                         'view_url' => route('risks.evidence.download', ['risk' => $risk, 'action' => $act, 'view' => 1]),
                         'download_url' => route('risks.evidence.download', ['risk' => $risk, 'action' => $act]),
+                        'external_url' => null,
+                    ]);
+                }
+
+                if ($act->evidence_url) {
+                    $documents->push((object) [
+                        'risk' => $risk,
+                        'action' => $act,
+                        'is_link' => true,
+                        'kind' => 'Tautan Bukti Butir Mitigasi #' . $act->sort_order,
+                        'name' => $act->evidence_url,
+                        'unit_name' => $risk->riskUnit?->name ?? '-',
+                        'updated_at' => $act->updated_at,
+                        'view_url' => $act->evidence_url,
+                        'download_url' => null,
+                        'external_url' => $act->evidence_url,
                     ]);
                 }
             }

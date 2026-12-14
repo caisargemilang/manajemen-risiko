@@ -124,6 +124,22 @@
             </div>
         </section>
 
+        @if (! $isAdmin && ($draftCount ?? 0) > 0 && $selectedPeriod->isOpen())
+            <section data-corp-section class="flex flex-col gap-3 rounded-md border-l-4 border-[#0B2D48] bg-white px-5 py-4 ring-1 ring-slate-200 dark:border-teal-400 dark:bg-[#0F1824] dark:ring-slate-800 sm:flex-row sm:items-center sm:justify-between" aria-labelledby="draf-unit-heading">
+                <div>
+                    <h2 id="draf-unit-heading" class="text-sm font-bold text-slate-950 dark:text-white">
+                        Draf Risiko Belum Dikirim ke Admin ({{ $draftCount }} Entri)
+                    </h2>
+                    <p class="mt-0.5 text-xs text-slate-700 dark:text-slate-300">
+                        Terdapat <strong>{{ $draftCount }}</strong> entri risiko yang tersimpan sebagai draf di Buku Unit dan belum dikirim ke Admin untuk divalidasi.
+                    </p>
+                </div>
+                <a href="{{ route('risks.index', ['period_year' => $selectedPeriod->year, 'review_status' => Risk::REVIEW_DRAFT]) }}" class="inline-flex min-h-[2.75rem] shrink-0 items-center justify-center rounded-md bg-[#0B2D48] px-4 py-2 text-xs font-semibold text-white hover:bg-[#082136] dark:bg-teal-700 dark:hover:bg-teal-600">
+                    Buka &amp; Kirim ke Admin
+                </a>
+            </section>
+        @endif
+
         @if ($pendingReviewCount > 0 || $pendingUnlockCount > 0)
             <section data-corp-section class="flex flex-col gap-3 rounded-md border-l-4 border-amber-600 bg-white px-5 py-4 ring-1 ring-slate-200 dark:border-amber-400 dark:bg-[#0F1824] dark:ring-slate-800 sm:flex-row sm:items-center sm:justify-between" aria-labelledby="antrean-konsultasi">
                 <div>
@@ -450,10 +466,10 @@
                         <tr>
                             <th class="px-5 py-3">Kode &amp; KR</th>
                             <th class="px-4 py-3">Unit Kerja</th>
-                            <th class="px-4 py-3">Peristiwa Risiko</th>
+                            <th class="px-4 py-3">Sasaran (SS / SK) &amp; Peristiwa Risiko</th>
                             <th class="px-4 py-3">Inheren &rarr; Residual &rarr; After Mitigation</th>
                             <th class="px-4 py-3">Status &amp; Realisasi</th>
-                            <th class="px-5 py-3">Validasi Admin</th>
+                            <th class="px-5 py-3">Status Kirim &amp; Validasi Admin</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
@@ -467,7 +483,13 @@
                                 <td class="px-4 py-3 text-xs text-slate-700 dark:text-slate-300">
                                     {{ $risk->riskUnit?->name ?? $risk->user->name }}
                                 </td>
-                                <td class="max-w-sm px-4 py-3 text-xs text-slate-800 dark:text-slate-200">{{ \Illuminate\Support\Str::limit($risk->event, 85) }}</td>
+                                <td class="max-w-sm px-4 py-3 text-xs text-slate-800 dark:text-slate-200">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        <span class="rounded border border-teal-300 bg-teal-50 px-1.5 py-0.5 font-mono text-[10px] font-bold text-teal-950 dark:border-teal-700 dark:bg-teal-950/60 dark:text-teal-200">{{ $risk->ssDropdownLabel() }}</span>
+                                        <span class="rounded border border-slate-300 bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100">{{ $risk->sk_code ?: $risk->objective_code ?: '-' }}</span>
+                                    </div>
+                                    <p class="mt-1">{{ \Illuminate\Support\Str::limit($risk->event, 85) }}</p>
+                                </td>
                                 <td class="whitespace-nowrap px-4 py-3 font-mono text-xs">
                                     <span class="text-slate-600 dark:text-slate-400">{{ $risk->inherent_score }}</span>
                                     <span class="mx-1 text-slate-400">&rarr;</span>
@@ -478,7 +500,7 @@
                                 <td class="whitespace-nowrap px-4 py-3 text-xs text-slate-700 dark:text-slate-300">
                                     {{ $risk->status ?? Risk::STATUS_NOT_STARTED }} ({{ $risk->realization_pct ?? 0 }}%)
                                 </td>
-                                <td class="whitespace-nowrap px-5 py-3 text-xs font-semibold text-slate-800 dark:text-slate-200">{{ $risk->review_status }}</td>
+                                <td class="whitespace-nowrap px-5 py-3 text-xs font-semibold text-slate-800 dark:text-slate-200">{{ $risk->isDraft() ? 'Draf (Belum Dikirim)' : $risk->review_status }}</td>
                             </tr>
                         @empty
                             <tr>

@@ -38,14 +38,17 @@ class RevisionTenPointsTest extends TestCase
 
         $kr11 = RiskCategory::where('code', 'KR-11')->firstOrFail();
 
-        $this->actingAs($admin)->post(route('admin.governance.objectives.store'), [
+        $obj = RiskObjective::create([
+            'ss_code' => 'SS-08',
+            'ss_short_name' => 'Integrated Smart & Green Campus',
+            'ss_name' => RiskObjective::ssFullDescription('SS-08'),
+            'sk_code' => 'SK-ENERGI-01',
             'code' => 'SK-ENERGI-01',
             'name' => 'Akselerasi Laboratorium Smart Grid',
             'kpi_indicator' => 'Kesiapan modul praktikum Smart Grid 100%',
-            'work_programs_text' => "Pengadaan simulator mikrogrid\nPelatihan dosen pengampu\nUji coba integrasi SCADA kampus",
-        ])->assertRedirect();
-
-        $obj = RiskObjective::where('code', 'SK-ENERGI-01')->firstOrFail();
+            'work_programs' => ['Pengadaan simulator mikrogrid', 'Pelatihan dosen pengampu', 'Uji coba integrasi SCADA kampus'],
+            'is_active' => true,
+        ]);
 
         // FTEN dan BPDSI keduanya mengisi KR-11 tanpa saling menimpa
         foreach ([[$userFten, 'Gangguan modul FTEN', 'Dekan FTEN'], [$userBpdsi, 'Gangguan server BPDSI', 'Kepala Bagian BPDSI']] as [$acc, $evt, $own]) {
@@ -274,6 +277,7 @@ class RevisionTenPointsTest extends TestCase
         ])->assertRedirect();
 
         $this->actingAs($user)->post(route('risks.store'), $payload)->assertRedirect();
+        $this->actingAs($user)->post(route('risks.submit-to-admin'), ['period_year' => 2026])->assertRedirect();
         $createdRisk = Risk::where('event', 'Risiko susulan setelah deadline')->firstOrFail();
 
         // Admin menyetujui (Acknowledge) -> terkunci -> Admin membatalkan validasi (Unlock) -> terbuka kembali

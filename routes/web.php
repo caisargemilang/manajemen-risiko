@@ -34,9 +34,11 @@ Route::middleware(['auth', 'password.change', 'no.cache'])->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
-    // Risk Register, Buku Unit, Monitoring 12 Bulan, & Dokumen Evidence
+    // Risk Register, Sasaran (Read-Only Unit), Buku Unit, Monitoring 12 Bulan, & Dokumen Evidence
+    Route::get('/sasaran', [RiskController::class, 'objectives'])->name('objectives.index');
     Route::get('/risks', [RiskController::class, 'index'])->name('risks.index');
     Route::post('/risks', [RiskController::class, 'store'])->name('risks.store');
+    Route::post('/risks/submit-to-admin', [RiskController::class, 'submitToAdmin'])->name('risks.submit-to-admin');
     Route::get('/risks/{risk}/edit', [RiskController::class, 'edit'])->name('risks.edit');
     Route::put('/risks/{risk}', [RiskController::class, 'update'])->name('risks.update');
     Route::post('/risks/{risk}/monitoring', [RiskController::class, 'updateMonitoring'])->name('risks.monitoring.update');

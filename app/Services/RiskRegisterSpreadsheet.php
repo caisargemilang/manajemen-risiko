@@ -196,8 +196,9 @@ class RiskRegisterSpreadsheet
                     $r->raci_i ?: '-'
                 );
 
-                $evidenceList = collect([$r->evidence_original_name])
+                $evidenceList = collect([$r->evidence_original_name, $r->evidence_url])
                     ->merge($actionItems->pluck('evidence_original_name'))
+                    ->merge($actionItems->pluck('evidence_url'))
                     ->filter()
                     ->unique()
                     ->implode(', ');
@@ -206,7 +207,7 @@ class RiskRegisterSpreadsheet
                     1 => [(string) ($idx + 1), 7, true],
                     2 => [$r->code, 7, false],
                     3 => [$r->riskUnit?->name ?? '-', 6, false],
-                    4 => [$r->ss_code ?: 'SS 01', 7, false],
+                    4 => [$r->ssDropdownLabel(), 6, false],
                     5 => [$r->sk_code ?: ($r->objective_code ?: '-'), 7, false],
                     6 => [$r->objective ?: '-', 6, false],
                     7 => [$r->kpi_indicator ?: '-', 6, false],
@@ -343,7 +344,8 @@ class RiskRegisterSpreadsheet
                         'target_months' => $defaultMonths,
                         'actual_months' => [],
                         'realization_pct' => $r->realization_pct ?? 0,
-                        'evidence_original_name' => $r->evidence_original_name,
+                        'evidence_original_name' => $r->evidence_original_name ?: $r->evidence_url,
+                        'evidence_url' => $r->evidence_url,
                     ]]);
                 }
 
@@ -365,7 +367,12 @@ class RiskRegisterSpreadsheet
                         $style = $inActual ? 8 : ($inTarget ? 9 : 7);
                         $cells[] = $this->cellXml(6 + $m, $rowNum, $mark, $style);
                     }
-                    $evidenceName = $item->evidence_original_name ?: ($r->evidence_original_name ?: 'Belum diunggah');
+                    $evidenceName = collect([
+                        $item->evidence_original_name ?? null,
+                        $item->evidence_url ?? null,
+                        $r->evidence_original_name,
+                        $r->evidence_url,
+                    ])->filter()->unique()->implode(' | ') ?: 'Belum diunggah';
                     $cells[] = $this->cellXml(19, $rowNum, $r->status ?: Risk::STATUS_NOT_STARTED, 7);
                     $cells[] = $this->cellXml(20, $rowNum, ($r->realization_pct ?? 0) . '%', 7);
                     $cells[] = $this->cellXml(21, $rowNum, $evidenceName, 6);
@@ -411,14 +418,17 @@ class RiskRegisterSpreadsheet
         $r++;
         $categories = RiskCategory::query()->orderBy('sort_order')->orderBy('code')->get();
         $units = RiskUnit::query()->where('is_active', true)->orderBy('name')->get();
-        $ssRows = array_values(array_map(fn ($k, $v) => $k . ' - ' . $v, array_keys(RiskObjective::SS_CATALOG), array_values(RiskObjective::SS_CATALOG)));
+        $ssRows = array_values(array_map(
+            fn (array $ss) => $ss['code'] . ' - ' . $ss['short_name'] . ': ' . $ss['full_name'],
+            RiskObjective::OFFICIAL_SS_2026
+        ));
         $maxCount = max($categories->count(), $units->count(), count($ssRows));
 
         $rowsXml[] = $this->rowXml($r, [
             $this->cellXml(1, $r, 'No', 3),
             $this->cellXml(2, $r, 'Unit Kerja Struktur Organisasi 2026', 3),
             $this->cellXml(3, $r, 'Master Kategori Risiko Dinamis (KR)', 3),
-            $this->cellXml(4, $r, 'Sasaran Strategis (SS 01 s/d SS 08)', 3),
+            $this->cellXml(4, $r, 'Sasaran Strategis (SS-01 s/d SS-08)', 3),
         ], 24);
         $r++;
 

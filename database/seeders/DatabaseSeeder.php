@@ -83,5 +83,7 @@ class DatabaseSeeder extends Seeder
                 $this->command?->line($email . ' | ' . $password);
             }
         }
+
+        $this->call(RiskMasterExcel2026Seeder::class);
     }
 }

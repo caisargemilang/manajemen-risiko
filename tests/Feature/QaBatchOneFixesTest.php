@@ -112,10 +112,10 @@ class QaBatchOneFixesTest extends TestCase
             'ir' => 2,
             'lt' => 1,
             'it' => 2,
-            'option' => 'Mitigating',
+            'option' => 'Reducing',
             'action' => 'Tindakan Uji',
             'pic' => 'Kepala Bagian BPSR',
-            'review_status' => Risk::REVIEW_PENDING,
+            'review_status' => Risk::REVIEW_DRAFT,
         ]);
 
         $riskPage = $this->actingAs($unitUser)->get('/risks?view_tab=register');
@@ -245,7 +245,7 @@ class QaBatchOneFixesTest extends TestCase
         $this->assertDatabaseMissing('risk_categories', ['id' => $cat->id]);
 
         $obj = RiskObjective::create([
-            'ss_code' => 'SS 01',
+            'ss_code' => 'SS-01',
             'ss_name' => 'Sasaran Strategis 01',
             'sk_code' => 'SK99',
             'code' => 'SK99',
@@ -254,10 +254,11 @@ class QaBatchOneFixesTest extends TestCase
             'work_programs' => [],
             'is_active' => false,
         ]);
+        // Master Sasaran di sisi Admin dinonaktifkan -> data risk_objectives tidak boleh terhapus
         $this->actingAs($admin)
             ->delete(route('admin.governance.objectives.destroy', $obj))
-            ->assertRedirect(route('admin.governance.index', ['tab' => 'objectives']));
-        $this->assertDatabaseMissing('risk_objectives', ['id' => $obj->id]);
+            ->assertRedirect(route('admin.governance.index', ['tab' => 'categories']));
+        $this->assertDatabaseHas('risk_objectives', ['id' => $obj->id]);
     }
 
     public function test_m6_m7_m8_m9_upload_hints_indonesian_validation_pdf_base64_and_accounts_pagination(): void
@@ -286,11 +287,11 @@ class QaBatchOneFixesTest extends TestCase
                 'year' => 'Tahun periode sudah terdaftar di sistem.',
             ]);
 
-        // m6: Upload format & max size hints visible on risks & documents
+        // m6: Upload format & max size hints (2 MB) visible on risks & documents
         $this->actingAs($unitUser)
             ->get('/risks')
             ->assertOk()
-            ->assertSee('Ukuran maksimal 5 MB');
+            ->assertSee('Ukuran maksimal 2 MB');
 
         // m8: PDF embeds inline base64 logo
         $this->actingAs($admin)
@@ -313,10 +314,11 @@ class QaBatchOneFixesTest extends TestCase
         [$bpsrUser, $bpsr] = $this->createUnitUser('BPSR');
         $cat = RiskCategory::where('code', 'KR-01')->firstOrFail();
 
-        // 1. Sidebar kiri + menu baru Pusat Notifikasi + bar Tandai telah dibaca
+        // 1. Sidebar kiri + bar Tandai telah dibaca (menu Pusat Notifikasi dihapus dari sidebar karena dobel dengan Posts)
         $dash = $this->actingAs($admin)->get(route('dashboard'))->assertOk();
         $dash->assertSee('Navigasi sidebar utama')
-            ->assertSee('Pusat Notifikasi')
+            ->assertDontSee('Pusat Notifikasi')
+            ->assertSee('Kategori Risiko')
             ->assertSee('Document')
             ->assertSee('Tandai telah dibaca');
 
@@ -810,7 +812,8 @@ class QaBatchOneFixesTest extends TestCase
             ->assertSee('<details', false)
             ->assertSee('grid-cols-2 gap-1.5 sm:grid-cols-4', false);
 
-        // Pembersihan notifikasi yatim saat risiko dihapus
+        // Pembersihan notifikasi yatim saat risiko (draf/revisi) dihapus
+        $risk->update(['review_status' => Risk::REVIEW_DRAFT]);
         $this->assertSame(1, SystemNotification::where('risk_id', $risk->id)->count());
         $this->actingAs($fketUser)->delete(route('risks.destroy', $risk))
             ->assertRedirect();
@@ -823,7 +826,7 @@ class QaBatchOneFixesTest extends TestCase
         \Illuminate\Support\Facades\Storage::fake(config('filesystems.evidence_disk', 'public'));
         [$bpsrUser, $bpsr] = $this->createUnitUser('BPSR');
         $cat = RiskCategory::where('code', 'KR-03')->firstOrFail();
-        $obj = RiskObjective::where('ss_code', 'SS 02')->firstOrFail();
+        $obj = RiskObjective::where('ss_code', 'SS-02')->firstOrFail();
 
         $minimalPdf = "%PDF-1.4\n1 0 obj<<>>endobj\n2 0 obj<< /Type /Catalog /Pages 3 0 R >>endobj\n3 0 obj<< /Type /Pages /Kids [4 0 R] /Count 1 >>endobj\n4 0 obj<< /Type /Page /Parent 3 0 R /MediaBox [0 0 200 200] >>endobj\n%%EOF\n";
         $pdfUpload = \Illuminate\Http\UploadedFile::fake()->createWithContent('QA7_Bukti_Edit.pdf', $minimalPdf);
@@ -960,7 +963,7 @@ class QaBatchOneFixesTest extends TestCase
         $this->assertSame($payload['impact_desc'], $inputVal('f_impact_desc'));
         $this->assertSame('Kepala Bagian BPSR', $inputVal('f_owner'));
         $this->assertSame('Mitra Eksternal / Regulator / PLN Group', $selectedVal('f_related_unit'));
-        $this->assertSame('Koordinator Perencanaan BPSR', $inputVal('f_raci_r'));
+        $this->assertSame('Koordinator Perencanaan BPSR', $selectedVal('f_raci_r'));
         $this->assertSame('4', $selectedVal('f_li'));
         $this->assertSame('5', $selectedVal('f_ii'));
         $this->assertSame('Ada (Informal)', $selectedVal('f_control_availability'));
@@ -1008,7 +1011,7 @@ class QaBatchOneFixesTest extends TestCase
         $admin = $this->createAdmin();
         [$bpsrUser, $bpsr] = $this->createUnitUser('BPSR');
         $cat = RiskCategory::where('code', 'KR-01')->firstOrFail();
-        $obj = RiskObjective::where('ss_code', 'SS 01')->firstOrFail();
+        $obj = RiskObjective::where('ss_code', 'SS-01')->firstOrFail();
         $period2026 = RiskPeriod::where('year', 2026)->firstOrFail();
 
         // Buat arsip periode 2025 bila belum ada di lingkungan sqlite test
@@ -1123,6 +1126,10 @@ class QaBatchOneFixesTest extends TestCase
             'review_status' => Risk::REVIEW_PENDING,
         ]);
 
+        $this->actingAs($bpsrUser)
+            ->post(route('risks.submit-to-admin'), ['period_year' => 2026])
+            ->assertRedirect();
+
         $this->actingAs($admin)
             ->post(route('risks.review', $approvedRisk), [
                 'review_status' => Risk::REVIEW_APPROVED,
@@ -1193,7 +1200,7 @@ class QaBatchOneFixesTest extends TestCase
         $admin = $this->createAdmin();
         [$bpsrUser, $bpsr] = $this->createUnitUser('BPSR');
         $cat = RiskCategory::where('code', 'KR-01')->firstOrFail();
-        $obj = RiskObjective::where('ss_code', 'SS 01')->firstOrFail();
+        $obj = RiskObjective::where('ss_code', 'SS-01')->firstOrFail();
         $period2026 = RiskPeriod::where('year', 2026)->firstOrFail();
 
         // MINOR BARU 1: Guest endpoint freshness harus 401 tanpa Set-Cookie agar tidak memicu 419
@@ -1281,7 +1288,9 @@ class QaBatchOneFixesTest extends TestCase
         $this->assertSame('2026-12-10', $saved->approved_at?->format('Y-m-d'));
         $this->assertSame(['Butir mitigasi awal satu', 'Butir mitigasi awal dua'], $saved->mitigationActions()->pluck('description')->all());
 
-        // MINOR BARU 1: Signature freshness Admin HARUS berubah setelah unit menambah risiko
+        $this->actingAs($bpsrUser)->post(route('risks.submit-to-admin'), ['period_year' => 2026])->assertRedirect();
+
+        // MINOR BARU 1: Signature freshness Admin HARUS berubah setelah unit mengirim risiko ke Admin
         $freshAfterCreate = $this->actingAs($admin)
             ->getJson(route('dashboard.freshness', ['period_year' => 2026]))
             ->assertOk()
@@ -1290,6 +1299,12 @@ class QaBatchOneFixesTest extends TestCase
                 'total_risks' => 1,
             ]);
         $this->assertNotSame($initialSig, $freshAfterCreate->json('signature'));
+
+        // Admin mengembalikan untuk revisi agar form Edit terbuka kembali untuk uji edit langsung
+        $this->actingAs($admin)->post(route('risks.review', $saved), [
+            'review_status' => Risk::REVIEW_REVISION,
+            'review_note' => 'Uji revisi Batch 9',
+        ])->assertRedirect();
 
         // MINOR BARU 2: Form Edit menampilkan penanda "Dapat Diedit", atribut aksesibel 14B, dan tanggal dd/mm/yyyy
         $editHtml = (string) $this->actingAs($bpsrUser)
@@ -1367,8 +1382,9 @@ class QaBatchOneFixesTest extends TestCase
             'review_status' => Risk::REVIEW_PENDING,
         ]);
 
-        // Pastikan $saved punya target masa depan agar tidak ikut overdue
+        // Pastikan $saved punya target masa depan dan berstatus terkirim agar terlihat Admin & tidak ikut overdue
         $saved->update([
+            'review_status' => Risk::REVIEW_PENDING,
             'due' => today()->addMonths(4)->toDateString(),
             'next_review_date' => today()->addMonths(2)->toDateString(),
         ]);
@@ -1399,6 +1415,7 @@ class QaBatchOneFixesTest extends TestCase
         }
 
         // Validasi tanggal tidak valid (31/02/2026) dan due < start_date ditolak bersih
+        $saved->update(['review_status' => Risk::REVIEW_DRAFT]);
         $badDatePayload = $updatePayload;
         $badDatePayload['start_date'] = '31/02/2026';
         $this->actingAs($bpsrUser)

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class RiskHistory extends Model
 {
+    public const ACTION_DRAFT_SAVED = 'draft_saved';
     public const ACTION_SUBMITTED = 'submitted';
     public const ACTION_REVISED_BY_UNIT = 'revised_by_unit';
     public const ACTION_MONITORING_UPDATED = 'monitoring_updated';
@@ -49,7 +50,8 @@ class RiskHistory extends Model
     public function actionLabel(): string
     {
         return match ($this->action) {
-            self::ACTION_SUBMITTED => 'Pengajuan Baru oleh Unit',
+            self::ACTION_DRAFT_SAVED => 'Disimpan sebagai Draf oleh Unit',
+            self::ACTION_SUBMITTED => 'Dikirim ke Admin oleh Unit',
             self::ACTION_REVISED_BY_UNIT => 'Revisi Dikirim Ulang oleh Unit',
             self::ACTION_MONITORING_UPDATED => 'Pembaruan Monitoring & Realisasi',
             self::ACTION_EVIDENCE_UPLOADED => 'Unggah Dokumen Evidence',
@@ -108,6 +110,7 @@ class RiskHistory extends Model
             'realization_pct' => 'Realisasi Mitigasi (%)',
             'monitoring_note' => 'Catatan Evaluasi Monitoring',
             'evidence_original_name' => 'Dokumen Bukti (Evidence)',
+            'evidence_url' => 'Tautan Dokumen Bukti (Link)',
         ];
 
         $changes = [];

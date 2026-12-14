@@ -30,12 +30,16 @@ class ComprehensiveRevisionAGTest extends TestCase
         $userFten = User::factory()->create(['name' => 'Dekan FTEN', 'risk_unit_id' => $ften->id]);
         $cat = RiskCategory::query()->firstOrFail();
 
-        // A.2: Unit mengajukan risiko -> notifikasi HANYA masuk ke Admin (requires_action = true), unit pengirim tidak menerima notifikasi balik
+        // A.2: Unit menyimpan draf lalu menekan Kirim ke Admin -> notifikasi HANYA masuk ke Admin (requires_action = true)
         $this->actingAs($userBpsr)->post(route('risks.store'), $this->validPayload($bpsr->id, $cat->id, [
             'event' => 'Risiko Pengajuan BPSR',
         ]))->assertRedirect();
 
         $risk = Risk::where('event', 'Risiko Pengajuan BPSR')->firstOrFail();
+        $this->assertSame(Risk::REVIEW_DRAFT, $risk->review_status);
+        $this->assertSame(0, $this->actingAs($admin)->getJson(route('notifications.poll'))->json('unread_count'));
+
+        $this->actingAs($userBpsr)->post(route('risks.submit-to-admin'), ['period_year' => 2026])->assertRedirect();
         $this->assertSame(1, $this->actingAs($admin)->getJson(route('notifications.poll'))->json('unread_count'));
         $this->assertSame(0, $this->actingAs($userBpsr)->getJson(route('notifications.poll'))->json('unread_count'));
 
@@ -132,9 +136,12 @@ class ComprehensiveRevisionAGTest extends TestCase
             'event' => 'Keterlambatan pelaporan RKA BPSR',
             'li' => 4, 'ii' => 4, 'lr' => 3, 'ir' => 3, 'lt' => 2, 'it' => 2,
         ]))->assertRedirect();
+        $this->actingAs($userBpsr)->post(route('risks.submit-to-admin'), ['period_year' => 2026])->assertRedirect();
+
         $this->actingAs($userFten)->post(route('risks.store'), $this->validPayload($ften->id, $cat->id, [
             'event' => 'Risiko praktikum FTEN',
         ]))->assertRedirect();
+        $this->actingAs($userFten)->post(route('risks.submit-to-admin'), ['period_year' => 2026])->assertRedirect();
 
         $riskBpsr = Risk::where('event', 'Keterlambatan pelaporan RKA BPSR')->firstOrFail();
 
@@ -145,19 +152,20 @@ class ComprehensiveRevisionAGTest extends TestCase
             'review_note' => $note,
         ])->assertRedirect();
 
-        // Unit mengirim ulang revisi -> catatan koreksi lama tetap tersimpan permanen di last_admin_note & RiskHistory mencatat diff presisi
+        // Unit menyimpan perubahan lalu menekan Kirim ke Admin -> catatan koreksi lama tetap tersimpan permanen di last_admin_note & RiskHistory mencatat diff presisi
         $this->actingAs($userBpsr)->put(route('risks.update', $riskBpsr), $this->validPayload($bpsr->id, $cat->id, [
             'event' => 'Keterlambatan pelaporan RKA BPSR',
             'work_program' => 'Sinkronisasi RKA & Laporan Triwulan 2026 (Revisi)',
             'li' => 4, 'ii' => 4, 'lr' => 2, 'ir' => 3, 'lt' => 2, 'it' => 2,
         ]))->assertRedirect();
+        $this->actingAs($userBpsr)->post(route('risks.submit-to-admin'), ['period_year' => 2026])->assertRedirect();
 
         $riskBpsr->refresh();
         $this->assertSame($note, $riskBpsr->last_admin_note);
 
         $diffLog = RiskHistory::where('risk_id', $riskBpsr->id)
-            ->where('action', RiskHistory::ACTION_REVISED_BY_UNIT)
-            ->latest()
+            ->where('action', RiskHistory::ACTION_DRAFT_SAVED)
+            ->latest('id')
             ->firstOrFail();
 
         $changedKeys = collect($diffLog->changed_fields)->pluck('field')->all();
@@ -184,15 +192,15 @@ class ComprehensiveRevisionAGTest extends TestCase
         $userFten = User::factory()->create(['name' => 'Dekan FTEN', 'risk_unit_id' => $ften->id]);
         $cat = RiskCategory::query()->firstOrFail();
 
-        // D.2 & D.3: Master SS 01..SS 08 tanpa kata ITPLN dan SK berjenjang
-        $this->assertDatabaseHas('risk_objectives', ['ss_code' => 'SS 01', 'sk_code' => 'SS01-SK01', 'is_active' => true]);
-        $this->assertDatabaseHas('risk_objectives', ['ss_code' => 'SS 08', 'sk_code' => 'SS08-SK02', 'is_active' => true]);
+        // D.2 & D.3: Master SS-01..SS-08 tanpa kata ITPLN dan SK berjenjang
+        $this->assertDatabaseHas('risk_objectives', ['ss_code' => 'SS-01', 'sk_code' => 'SS01-SK01', 'is_active' => true]);
+        $this->assertDatabaseHas('risk_objectives', ['ss_code' => 'SS-08', 'sk_code' => 'SS08-SK02', 'is_active' => true]);
         $this->assertSame(0, RiskObjective::where('is_active', true)->where('code', 'like', '%ITPLN%')->count());
 
-        // D.4..D.9 & E.1..E.2: Input teks bebas 2C & 2D (RKA), RACI, 5 strategi (Sharing), Media & Frekuensi Pemantauan, Upload Evidence Choose File
-        $evidenceFile = UploadedFile::fake()->create('berita-acara-rka-2026.pdf', 90, 'application/pdf');
+        // D.4..D.9 & E.1..E.2: Input 2C & 2D (RKA), RACI, 5 strategi (Sharing), Media & Frekuensi Pemantauan, Upload Evidence Choose File
+        $evidenceFile = UploadedFile::fake()->createWithContent('berita-acara-rka-2026.pdf', "%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF\n");
         $this->actingAs($userBpsr)->post(route('risks.store'), $this->validPayload($bpsr->id, $cat->id, [
-            'ss_code' => 'SS 04',
+            'ss_code' => 'SS-04',
             'sk_code' => 'SS04-SK02',
             'kpi_indicator' => 'Persentase kepatuhan laporan risiko triwulanan 100%',
             'work_program' => 'Penyusunan & Evaluasi RKA Risiko Institusi 2026',
@@ -208,12 +216,15 @@ class ComprehensiveRevisionAGTest extends TestCase
         ]))->assertRedirect();
 
         $risk = Risk::where('sk_code', 'SS04-SK02')->firstOrFail();
-        $this->assertSame('SS 04', $risk->ss_code);
+        $this->assertSame('SS-04', $risk->ss_code);
         $this->assertSame('Sharing', $risk->option);
         $this->assertSame('Kepala Bagian BPSR', $risk->raci_a);
         $this->assertSame('Triwulan', $risk->monitoring_frequency);
         $this->assertSame('berita-acara-rka-2026.pdf', $risk->evidence_original_name);
         Storage::disk('public')->assertExists($risk->evidence_path);
+
+        // Kirim ke Admin agar dokumen dan risiko dapat diunduh Admin
+        $this->actingAs($userBpsr)->post(route('risks.submit-to-admin'), ['period_year' => 2026])->assertRedirect();
 
         // E.2: Preview (?view=1) & Download oleh pemilik + Admin berhasil, unit lain 403, muncul di menu Document, Excel, dan PDF
         $this->actingAs($userBpsr)->get(route('risks.evidence.download', ['risk' => $risk, 'view' => 1]))->assertOk();
@@ -268,12 +279,12 @@ class ComprehensiveRevisionAGTest extends TestCase
         $adminNavbar
             ->assertSee('Dashboard')
             ->assertSee('Risk Register')
-            ->assertSee('Category')
-            ->assertSee('Sasaran')
+            ->assertSee('Kategori Risiko')
             ->assertSee('Unit Kerja')
             ->assertSee('Posts')
             ->assertSee('Document')
             ->assertSee('showAllWatchlist', false)
+            ->assertDontSee('Pusat Notifikasi')
             ->assertDontSee('Buku Besar')
             ->assertDontSee('Buka Risk Register');
 
@@ -285,7 +296,7 @@ class ComprehensiveRevisionAGTest extends TestCase
         return array_merge([
             'risk_unit_id' => $unitId,
             'risk_category_id' => $catId,
-            'ss_code' => 'SS 01',
+            'ss_code' => 'SS-01',
             'sk_code' => 'SS01-SK01',
             'kpi_indicator' => 'Indikator kinerja unit tahun 2026',
             'work_program' => 'Program kerja RKA unit kerja tahun 2026',

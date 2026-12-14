@@ -2,9 +2,11 @@
 
 namespace App\Providers;
 
+use App\Contracts\StrategicObjectiveProvider;
 use App\Models\RiskPeriod;
 use App\Models\SystemNotification;
 use App\Models\SystemSetting;
+use App\Services\LocalExcelObjectiveProvider;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
@@ -15,7 +17,12 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
-        //
+        $this->app->singleton(StrategicObjectiveProvider::class, function () {
+            // Saat API Triwulan siap, tambahkan cabang 'api' => new TriwulanApiObjectiveProvider(...)
+            return match (config('triwulan.driver', 'excel')) {
+                default => new LocalExcelObjectiveProvider(),
+            };
+        });
     }
 
     public function boot(): void
