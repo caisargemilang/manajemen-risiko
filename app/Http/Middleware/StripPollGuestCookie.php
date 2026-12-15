@@ -9,14 +9,14 @@ use Symfony\Component\HttpFoundation\Response;
 class StripPollGuestCookie
 {
     /**
-     * Mencegah respons 401 dari polling notifikasi latar (saat pengguna baru saja keluar)
-     * menimpa cookie sesi halaman /login dengan sesi tamu baru yang memicu error 419.
+     * Mencegah respons polling latar (baik 200 yang terlambat setelah logout maupun 401)
+     * menimpa cookie sesi halaman aktif / halaman /login dan memicu error 419 transien.
      */
     public function handle(Request $request, Closure $next): Response
     {
         $response = $next($request);
 
-        if ($request->is('notifications/poll', 'dashboard/freshness') && $response->getStatusCode() === 401) {
+        if ($request->is('notifications/poll', 'dashboard/freshness')) {
             $response->headers->remove('Set-Cookie');
         }
 

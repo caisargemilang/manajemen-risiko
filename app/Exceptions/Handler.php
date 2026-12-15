@@ -63,14 +63,15 @@ class Handler extends ExceptionHandler
 
     private function handleExpiredSession(Request $request)
     {
+        if ($request->hasSession()) {
+            $request->session()->regenerateToken();
+        }
+
         if ($request->expectsJson()) {
             return response()->json([
                 'message' => 'Sesi halaman telah berakhir. Silakan muat ulang halaman dan coba lagi.',
+                'token' => $request->hasSession() ? $request->session()->token() : csrf_token(),
             ], 419);
-        }
-
-        if ($request->hasSession()) {
-            $request->session()->regenerateToken();
         }
 
         $message = 'Sesi halaman telah berakhir. Formulir telah disegarkan, silakan ulangi atau masuk kembali.';

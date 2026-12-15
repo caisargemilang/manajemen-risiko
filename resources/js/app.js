@@ -125,7 +125,7 @@ const applyCsrfTokenToDom = (token) => {
     }
 };
 
-const refreshPageCsrfTokens = async (timeoutMs = 2500) => {
+const refreshPageCsrfTokens = async (timeoutMs = 6000) => {
     const controller = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : null;
     try {
@@ -212,6 +212,7 @@ Alpine.data('loginForm', () => ({
     submitTimer: null,
     showPassword: false,
     capsLock: false,
+    clientError: '',
     init() {
         window.addEventListener('pageshow', (event) => {
             this.submitting = false;
@@ -220,7 +221,7 @@ Alpine.data('loginForm', () => ({
                 this.submitTimer = null;
             }
             if (event.persisted) {
-                refreshPageCsrfTokens(2000);
+                refreshPageCsrfTokens(5000);
             }
         });
     },
@@ -239,15 +240,92 @@ Alpine.data('loginForm', () => ({
         }
         event.preventDefault();
         this.submitting = true;
+        this.clientError = '';
         if (this.submitTimer) {
             window.clearTimeout(this.submitTimer);
         }
         this.submitTimer = window.setTimeout(() => {
             this.submitting = false;
-        }, 12000);
+        }, 18000);
 
-        await refreshPageCsrfTokens(2000);
-        form.submit();
+        const postLogin = async () => window.fetch(form.action, {
+            method: 'POST',
+            body: new FormData(form),
+            headers: {
+                Accept: 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            credentials: 'same-origin',
+            cache: 'no-store',
+        });
+
+        try {
+            let res = await postLogin();
+
+            // Retry internal sekali secara transparan bila sesi/token CSRF halaman login baru saja berotasi (HTTP 419)
+            if (res.status === 419) {
+                let freshToken = '';
+                try {
+                    const expiredPayload = await res.json();
+                    freshToken = typeof expiredPayload?.token === 'string' ? expiredPayload.token : '';
+                } catch (_) {
+                    freshToken = '';
+                }
+                if (freshToken) {
+                    applyCsrfTokenToDom(freshToken);
+                    lastCsrfSyncAt = Date.now();
+                } else {
+                    await refreshPageCsrfTokens(5000);
+                }
+                res = await postLogin();
+            }
+
+            if (res.ok) {
+                let data = null;
+                try {
+                    data = await res.json();
+                } catch (_) {
+                    data = null;
+                }
+                window.location.assign(data?.redirect || '/dashboard');
+                return;
+            }
+
+            if (res.status === 422) {
+                let data = null;
+                try {
+                    data = await res.json();
+                } catch (_) {
+                    data = null;
+                }
+                const firstFieldErrors = data?.errors ? Object.values(data.errors)[0] : null;
+                this.clientError = (Array.isArray(firstFieldErrors) && firstFieldErrors[0])
+                    || data?.message
+                    || 'Email atau kata sandi tidak sesuai dengan catatan sistem.';
+                this.submitting = false;
+                if (this.submitTimer) {
+                    window.clearTimeout(this.submitTimer);
+                    this.submitTimer = null;
+                }
+                return;
+            }
+
+            if (res.status === 419) {
+                await refreshPageCsrfTokens(5000);
+                this.clientError = 'Sesi halaman telah berakhir. Formulir telah disegarkan, silakan ulangi masuk kembali.';
+                this.submitting = false;
+                if (this.submitTimer) {
+                    window.clearTimeout(this.submitTimer);
+                    this.submitTimer = null;
+                }
+                return;
+            }
+
+            form.submit();
+        } catch (_) {
+            await refreshPageCsrfTokens(3000);
+            form.submit();
+        }
     },
     checkCapsLock(event) {
         if (event && typeof event.getModifierState === 'function') {
@@ -273,6 +351,11 @@ Alpine.data('dashboardFreshness', (config = {}) => ({
         const stopSync = () => this.stop();
         window.addEventListener('beforeunload', stopSync);
         window.addEventListener('pagehide', stopSync);
+        document.addEventListener('pointerdown', (event) => {
+            if (event.target instanceof Element && event.target.closest('form[action*="/logout"]')) {
+                this.stop();
+            }
+        }, true);
         document.addEventListener('submit', (event) => {
             if (!event.defaultPrevented) {
                 this.stop();
@@ -445,6 +528,11 @@ Alpine.data('notificationBell', (config = {}) => ({
         const pausePolling = () => this.stopPolling();
         window.addEventListener('beforeunload', pausePolling);
         window.addEventListener('pagehide', pausePolling);
+        document.addEventListener('pointerdown', (event) => {
+            if (event.target instanceof Element && event.target.closest('form[action*="/logout"]')) {
+                this.stopPolling();
+            }
+        }, true);
         document.addEventListener('submit', (event) => {
             if (!event.defaultPrevented) {
                 this.stopPolling();
@@ -703,11 +791,12 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     readOnlyPlanning: Boolean(config.readOnlyPlanning),
     editing: Boolean(config.editing),
     objectivesCatalog: config.objectivesCatalog || [],
+    unitTotalSkBySs: config.unitTotalSkBySs || {},
     ssCatalog: config.ssCatalog || {},
     ssShortCatalog: config.ssShortCatalog || {},
     ssKpiCatalog: config.ssKpiCatalog || {},
 
-    // RR-1: Matriks RACI -> Unit -> SS-01..SS-08 -> SK unit berjenjang -> 2C dropdown+bebas -> 2D RKA
+    // RR-1: Matriks RACI -> Unit -> SS-01..SS-08 -> SK unit berjenjang -> 2C saran/bebas -> 2D RKA
     ssCode: config.values?.ssCode || 'SS-01',
     skCode: config.values?.skCode || '',
     selectedObjectiveId: String(config.values?.riskObjectiveId ?? ''),
@@ -715,6 +804,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     objectiveCode: config.values?.objectiveCode ?? '',
     kpiIndicator: config.values?.kpiIndicator ?? '',
     kpiSelectVal: '',
+    kpiSuggestion: '',
     kpiHint: '',
     kpiDirty: Boolean(config.values?.kpiIndicator),
     workProgram: config.values?.workProgram ?? '',
@@ -750,6 +840,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
     monitoringMedia: config.values?.monitoringMedia || 'Rapat Evaluasi Triwulan & Laporan Unit',
     monitoringFrequency: config.values?.monitoringFrequency || 'Triwulan',
     status: config.values?.status || 'Belum Dilaksanakan',
+    evidenceLabel: config.values?.evidenceLabel ?? '',
     evidenceUrl: config.values?.evidenceUrl ?? '',
     lt: Number(config.values?.lt ?? 2),
     it: Number(config.values?.it ?? 2),
@@ -842,6 +933,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
             ['#f_start_date', this.startDateDisplay],
             ['#f_due', this.dueDateDisplay],
             ['#f_approved_at', this.approvedAtDisplay],
+            ['#f_evidence_label', this.evidenceLabel],
             ['#f_evidence_url', this.evidenceUrl],
         ];
         dateInputs.forEach(([sel, val]) => {
@@ -863,6 +955,22 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         return this.objectivesCatalog.filter((o) => !this.ssCode || o.ss_code === this.ssCode);
     },
 
+    hasUnitSkForSelectedSs() {
+        if (!this.ssCode) return this.objectivesCatalog.length > 0;
+        const map = this.unitTotalSkBySs || {};
+        if (Object.prototype.hasOwnProperty.call(map, this.ssCode)) {
+            return Number(map[this.ssCode]) > 0;
+        }
+        return this.skOptions().length > 0;
+    },
+
+    emptySkReason() {
+        if (this.hasUnitSkForSelectedSs()) {
+            return 'Seluruh Sasaran Kinerja unit pada Sasaran Strategis ini sudah dipakai pada periode ini. Hapus atau ubah risiko terkait, atau pilih Sasaran Strategis (SS) lain.';
+        }
+        return 'Unit ini tidak memiliki Sasaran Kinerja pada Sasaran Strategis tersebut. Silakan pilih Sasaran Strategis (SS) lain yang memiliki daftar SK unit Anda.';
+    },
+
     kpiOptions() {
         const base = Array.isArray(this.ssKpiCatalog?.[this.ssCode]) ? [...this.ssKpiCatalog[this.ssCode]] : [];
         if (this.kpiHint && !base.includes(this.kpiHint)) {
@@ -871,39 +979,66 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         return base;
     },
 
+    hasValidKpiChoice() {
+        return Boolean(this.kpiSelectVal && this.kpiSelectVal !== '__custom__');
+    },
+
+    kpiInputPlaceholder() {
+        if (this.kpiSuggestion) {
+            return 'Saran: ' + this.kpiSuggestion;
+        }
+        if (this.kpiHint) {
+            return 'Saran bawaan SK: ' + this.kpiHint;
+        }
+        return 'Ketik indikator kinerja secara spesifik atau pilih saran dari daftar di atas';
+    },
+
     syncKpiSelectFromValue() {
         const cur = String(this.kpiIndicator || '').trim();
         if (!cur) {
             this.kpiSelectVal = '';
+            this.kpiSuggestion = '';
             return;
         }
         const opts = this.kpiOptions();
         if (opts.includes(cur)) {
             this.kpiSelectVal = cur;
+            this.kpiSuggestion = '';
         } else {
             this.kpiSelectVal = '__custom__';
+            this.kpiSuggestion = '';
         }
     },
 
     onKpiSelectChange() {
         if (this.kpiSelectVal === '__custom__') {
+            this.kpiSuggestion = '';
             this.kpiDirty = true;
             this.$nextTick(() => this.$root?.querySelector('#f_kpi_indicator')?.focus());
             return;
         }
         if (this.kpiSelectVal) {
-            this.kpiIndicator = this.kpiSelectVal;
-            this.kpiDirty = true;
+            // Tampilkan sebagai saran/placeholder tanpa menimpa teks yang sudah diketik pengguna
+            this.kpiSuggestion = this.kpiSelectVal;
             this.clearError('kpi_indicator');
         } else {
-            this.kpiIndicator = '';
+            this.kpiSuggestion = '';
+        }
+    },
+
+    applyKpiSuggestion() {
+        if (this.kpiSuggestion) {
+            this.kpiIndicator = this.kpiSuggestion;
+            this.kpiDirty = true;
+            this.clearError('kpi_indicator');
         }
     },
 
     onSsChange() {
         const list = this.skOptions();
         this.skCode = list.length > 0 ? list[0].sk_code : '';
-        this.syncSelectedSk(true);
+        this.syncSelectedSk(false);
+        this.kpiSuggestion = '';
         if (!this.kpiDirty) {
             this.syncKpiSelectFromValue();
         }
@@ -931,10 +1066,6 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         this.workProgramHint = Array.isArray(found.work_programs) && found.work_programs.length > 0
             ? String(found.work_programs[0] || '')
             : '';
-        if (allowHintPrefill && !this.kpiDirty && !String(this.kpiIndicator || '').trim() && found.kpi_indicator) {
-            this.kpiIndicator = found.kpi_indicator;
-            this.syncKpiSelectFromValue();
-        }
         this.clearError('sk_code');
         this.clearError('objective');
     },
@@ -1273,6 +1404,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         this.objectiveCode = d.objectiveCode ?? '';
         this.kpiIndicator = d.kpiIndicator ?? '';
         this.kpiSelectVal = '';
+        this.kpiSuggestion = '';
         this.kpiDirty = Boolean(d.kpiIndicator);
         this.workProgram = d.workProgram ?? '';
         this.workProgramHint = '';
@@ -1305,6 +1437,7 @@ Alpine.data('riskWizard', (configOrId = {}) => {
         this.monitoringMedia = d.monitoringMedia || 'Rapat Evaluasi Triwulan & Laporan Unit';
         this.monitoringFrequency = d.monitoringFrequency || 'Triwulan';
         this.status = d.status || 'Belum Dilaksanakan';
+        this.evidenceLabel = d.evidenceLabel ?? '';
         this.evidenceUrl = d.evidenceUrl ?? '';
         this.lt = Number(d.lt ?? 2);
         this.it = Number(d.it ?? 2);

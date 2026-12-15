@@ -174,12 +174,13 @@ class ProgressPresentationRevisionTest extends TestCase
 
         $html = (string) $this->actingAs($bpsrUser)->get(route('risks.index'))->assertOk()->getContent();
 
-        // RACI berada di posisi PALING AWAL sebelum SS/SK, judul bersih "Matriks RACI", tanpa embel-embel & subjudul
-        $posRaci = strpos($html, '1. Matriks RACI');
+        // RACI berada di posisi PALING AWAL sebelum SS/SK, judul bersih "Matriks RACI", tanpa nomor, tanda bintang, embel-embel & subjudul
+        $posRaci = strpos($html, '>Matriks RACI</p>');
         $posSs = strpos($html, '3. Sasaran Strategis');
         $this->assertNotFalse($posRaci);
         $this->assertNotFalse($posSs);
         $this->assertLessThan($posSs, $posRaci);
+        $this->assertStringNotContainsString('1. Matriks RACI', $html);
         $this->assertStringNotContainsString('Matriks RACI Program Kerja (Tanggung Jawab Pelaksana', $html);
         $this->assertStringNotContainsString('Tentukan peran Responsible, Accountable, Consulted, dan Informed untuk program kerja RKA ini.', $html);
 

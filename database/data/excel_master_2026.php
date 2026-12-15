@@ -1208,7 +1208,7 @@ return array (
       3 => 
       array (
         'sk_code' => 'FKET-04',
-        'ss_code' => 'SS-05',
+        'ss_code' => 'SS-06',
         'name' => 'Semua program studi dan laboratorium menerapkan Sistem Manajemen Mutu ISO 21001 : 2018',
         'strategy' => 'Meningkatkan Implementasi Manajemen Mutu Internasional (ISO)',
         'work_program' => 'Penerapkan Sistem Manajemen Mutu ISO 21001 : 2018 di Prodi dan Laboratorium',
@@ -1217,7 +1217,7 @@ return array (
       4 => 
       array (
         'sk_code' => 'FKET-05',
-        'ss_code' => 'SS-05',
+        'ss_code' => 'SS-06',
         'name' => 'Semua Program Studi menerapkan hasil AMI dan SPI',
         'strategy' => 'Meningkatkan Implementasi Manajemen Mutu Internasional (ISO)',
         'work_program' => 'Pelaksanaan kegiatan Audit Mutu Internal dan SPI',
@@ -1643,7 +1643,7 @@ return array (
       2 => 
       array (
         'sk_code' => 'FTBE-03',
-        'ss_code' => 'SS-05',
+        'ss_code' => 'SS-06',
         'name' => 'Semua program studi menerapkan Sistem Manajemen Mutu ISO 21001 : 2018',
         'strategy' => 'Meningkatkan Implementasi Manajemen Mutu Internasional (ISO)',
         'work_program' => 'Peningkatan Program studi yang menerapkan Sistem Manajemen Mutu ISO 21001 : 2018',
@@ -1652,7 +1652,7 @@ return array (
       3 => 
       array (
         'sk_code' => 'FTBE-04',
-        'ss_code' => 'SS-05',
+        'ss_code' => 'SS-06',
         'name' => 'Semua Program Studi menerapkan hasil AMI dan SPI',
         'strategy' => 'Meningkatkan Implementasi Manajemen Mutu Internasional (ISO)',
         'work_program' => 'Pelaksanaan kegiatan Audit Mutu Internal dan SPI',
@@ -3008,7 +3008,7 @@ return array (
       3 => 
       array (
         'sk_code' => 'FTEN-04',
-        'ss_code' => 'SS-05',
+        'ss_code' => 'SS-06',
         'name' => 'Peningkatan jumlah kegiatan dilingkungan FTEN yang menerapkan Sistem Manajemen Mutu ISO 21001 : 2018 - Tersedianya dokumen kelengkapan, pelaksanaan dan evaluasi kegiatan berdasarkan Sistem Manajemen Mutu ISO 21001 : 2...',
         'strategy' => 'Meningkatkan Implementasi SPMI & Manajemen Mutu Internasional (ISO)',
         'work_program' => 'Peningkatan jumlah kegiatan dilingkungan FTEN yang menerapkan Sistem Manajemen Mutu ISO 21001 : 2018',
@@ -3017,7 +3017,7 @@ return array (
       4 => 
       array (
         'sk_code' => 'FTEN-05',
-        'ss_code' => 'SS-05',
+        'ss_code' => 'SS-06',
         'name' => 'Peningkatan jumlah kegiatan dilingkungan FTEN yang menerapkan SPMI - Tersedianya dokumen penetapan, pelaksanan, evaluasi, pengendalian dan peningkatan kegiatan dilingkungan FTEN',
         'strategy' => 'Meningkatkan Implementasi SPMI & Manajemen Mutu Internasional (ISO)',
         'work_program' => 'Peningkatan jumlah kegiatan dilingkungan FTEN yang menerapkan SPMI',
@@ -3026,7 +3026,7 @@ return array (
       5 => 
       array (
         'sk_code' => 'FTEN-06',
-        'ss_code' => 'SS-05',
+        'ss_code' => 'SS-06',
         'name' => 'Prodi TI & SI menindaklanjuti hasil AMI',
         'strategy' => 'Meningkatkan Implementasi SPMI & Manajemen Mutu Internasional (ISO)',
         'work_program' => 'Pelaksanaan kegiatan Audit Mutu Internal dan SPI',
@@ -3512,7 +3512,7 @@ return array (
       59 => 
       array (
         'sk_code' => 'FTEN-60',
-        'ss_code' => 'SS-07',
+        'ss_code' => 'SS-06',
         'name' => 'Terbentuknya tim Renstra dan program kerjanya',
         'strategy' => 'Menguatkan system perencanaan dan pengelolaan anggaran',
         'work_program' => 'Pembentukan tim Renstra',
@@ -3911,7 +3911,7 @@ return array (
       2 => 
       array (
         'sk_code' => 'PASCA-03',
-        'ss_code' => 'SS-05',
+        'ss_code' => 'SS-06',
         'name' => 'Melaksanakan kegiatan Audit Mutu Internal - Pemenuhan standart',
         'strategy' => 'Meningkatkan Implementasi Manajemen Mutu Internasional (ISO)',
         'work_program' => 'Melaksanakan kegiatan Audit Mutu Internal',

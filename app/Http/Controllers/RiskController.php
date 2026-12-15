@@ -336,6 +336,17 @@ class RiskController extends Controller
                 $editingRisk?->sk_code ?: $editingRisk?->objective_code
             );
 
+        $unitTotalSkBySs = [];
+        foreach (array_keys($ssCatalog) as $ssCodeKey) {
+            $unitTotalSkBySs[RiskObjective::normalizeSsCode($ssCodeKey)] = 0;
+        }
+        if (! $isAdmin) {
+            foreach ($this->objectiveProvider->getUnitObjectives($user->risk_unit_id, $selectedPeriod->id) as $uObj) {
+                $norm = RiskObjective::normalizeSsCode($uObj->ss_code);
+                $unitTotalSkBySs[$norm] = ($unitTotalSkBySs[$norm] ?? 0) + 1;
+            }
+        }
+
         $draftRisks = ! $isAdmin
             ? Risk::with(['riskCategory', 'riskObjective'])
                 ->where(function (Builder $q) use ($selectedPeriod) {
@@ -413,6 +424,7 @@ class RiskController extends Controller
             'ssKpiCatalog' => $ssKpiCatalog,
             'usedSkCodes' => $usedSkCodes,
             'objectives' => $objectives,
+            'unitTotalSkBySs' => $unitTotalSkBySs,
             'raciUnitOptions' => $raciUnitOptions,
             'raciRoleOptions' => $raciRoleOptions,
             'periods' => $periods,
@@ -757,6 +769,7 @@ class RiskController extends Controller
             'monitoring_note' => ['nullable', 'string', 'max:2000'],
             'approved_by_name' => ['nullable', 'string', 'max:255'],
             'approved_at' => ['nullable', 'date'],
+            'evidence_label' => ['nullable', 'string', 'max:255'],
             'evidence_url' => ['nullable', 'string', 'max:1000'],
             'actions' => ['nullable', 'array'],
             'actions.*.id' => ['nullable', 'integer'],
@@ -1194,8 +1207,15 @@ class RiskController extends Controller
             'li', 'ii', 'lr', 'ir', 'lt', 'it', 'option', 'action', 'pic', 'due',
             'start_date', 'monitoring_media', 'monitoring_frequency',
             'status', 'realization_pct', 'next_review_date', 'monitoring_note',
-            'approved_by_name', 'approved_at', 'evidence_url',
+            'approved_by_name', 'approved_at', 'evidence_label', 'evidence_url',
         ]);
+
+        $kpiTyped = trim((string) ($data['kpi_indicator'] ?? ''));
+        $kpiChoice = trim((string) $request->input('kpi_indicator_choice', ''));
+        if ($kpiTyped === '' && $kpiChoice !== '' && $kpiChoice !== '__custom__') {
+            $data['kpi_indicator'] = $kpiChoice;
+        }
+        $data['evidence_label'] = trim((string) ($data['evidence_label'] ?? '')) ?: null;
 
         if ($request->filled('risk_unit_id')) {
             $data['risk_unit_id'] = $user->risk_unit_id && ! $request->boolean('_allow_custom_unit')
@@ -1427,6 +1447,7 @@ class RiskController extends Controller
             'realization_pct' => ['required', 'integer', 'between:0,100'],
             'approved_by_name' => ['nullable', 'string', 'max:255'],
             'approved_at' => ['nullable', 'date'],
+            'evidence_label' => ['nullable', 'string', 'max:255'],
             'evidence_url' => ['nullable', 'string', 'max:1000'],
         ], [
             'risk_category_id.required' => 'Kategori Risiko (KR) wajib dipilih.',

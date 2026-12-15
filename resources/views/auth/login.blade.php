@@ -12,6 +12,10 @@
     <form method="POST" action="{{ route('login') }}" x-data="loginForm" @submit="handleSubmit($event)" class="login-form-stack space-y-4">
         @csrf
 
+        <template x-if="clientError">
+            <div class="rounded-md border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-900 dark:border-rose-700 dark:bg-rose-950/50 dark:text-rose-100" role="alert" x-text="clientError"></div>
+        </template>
+
         <div class="login-fields-grid space-y-4">
             <div>
                 <x-input-label for="email" value="Alamat Email Akun Unit Kerja" />

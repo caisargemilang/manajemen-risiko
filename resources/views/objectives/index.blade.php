@@ -133,7 +133,11 @@
                             @empty
                                 <tr>
                                     <td colspan="4" class="px-5 py-10 text-center text-sm text-slate-600 dark:text-slate-400">
-                                        Tidak ada Sasaran Kinerja yang cocok dengan filter pencarian.
+                                        @if ($selectedSs !== '' && $searchQuery === '')
+                                            Unit ini tidak memiliki Sasaran Kinerja pada Sasaran Strategis tersebut ({{ $selectedSs }}).
+                                        @else
+                                            Tidak ada Sasaran Kinerja yang cocok dengan filter pencarian.
+                                        @endif
                                     </td>
                                 </tr>
                             @endforelse

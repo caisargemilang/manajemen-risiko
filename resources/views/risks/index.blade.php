@@ -133,6 +133,7 @@
         'monitoringMedia' => 'Rapat Evaluasi Triwulan & Laporan Unit',
         'monitoringFrequency' => 'Triwulan',
         'status' => Risk::STATUS_NOT_STARTED,
+        'evidenceLabel' => '',
         'evidenceUrl' => '',
         'lt' => 2,
         'it' => 2,
@@ -187,6 +188,7 @@
         'monitoringMedia' => (string) old('monitoring_media', $editingRisk->monitoring_media ?? 'Rapat Evaluasi Triwulan & Laporan Unit'),
         'monitoringFrequency' => (string) old('monitoring_frequency', $editingRisk->monitoring_frequency ?? 'Triwulan'),
         'status' => (string) old('status', $editingRisk->status ?? Risk::STATUS_NOT_STARTED),
+        'evidenceLabel' => (string) old('evidence_label', $editingRisk->evidence_label ?? ''),
         'evidenceUrl' => (string) old('evidence_url', $editingRisk->evidence_url ?? ''),
         'lt' => (int) old('lt', $editingRisk?->lt ?? ($editingRisk?->target_likelihood ?? 2)),
         'it' => (int) old('it', $editingRisk?->it ?? ($editingRisk?->target_impact ?? 2)),
@@ -210,6 +212,7 @@
         'readOnlyPlanning' => ! $canEditPlanning,
         'editing' => (bool) $editingRisk,
         'objectivesCatalog' => $objectivesJs,
+        'unitTotalSkBySs' => $unitTotalSkBySs ?? [],
         'ssCatalog' => $ssCatalogMap,
         'ssShortCatalog' => $ssShortMap,
         'ssKpiCatalog' => $ssKpiCatalog ?? [],
@@ -545,9 +548,7 @@
                                 <div class="mt-2 space-y-2.5 lg:mt-4 lg:space-y-5">
                                     {{-- NOMOR 1: MATRIKS RACI (POSISI PALING AWAL, SEMUA DROPDOWN) --}}
                                     <div class="rounded-md border border-slate-300 bg-white p-3 dark:border-slate-700 dark:bg-[#111B27] lg:p-4">
-                                        <p class="text-xs font-bold text-slate-900 dark:text-white lg:text-sm">
-                                            1. Matriks RACI <span class="text-rose-600 dark:text-rose-400">*</span>
-                                        </p>
+                                        <p class="text-xs font-bold text-slate-900 dark:text-white lg:text-sm">Matriks RACI</p>
                                         <div class="mt-2.5 grid gap-3 sm:grid-cols-2 lg:mt-3 lg:grid-cols-4">
                                             @foreach ([
                                                 ['id' => 'f_raci_r', 'name' => 'raci_r', 'model' => 'raciR', 'val' => $wizardValues['raciR'], 'label' => '1A. Responsible (R)'],
@@ -650,15 +651,13 @@
                                                         @endforeach
                                                     @endif
                                                     <template x-if="skOptions().length === 0">
-                                                        <option value="">Tidak ada SK tersedia untuk SS ini</option>
+                                                        <option value="" x-text="hasUnitSkForSelectedSs() ? 'Seluruh SK pada SS ini sudah dipakai' : 'Unit ini tidak memiliki SK pada SS ini'"></option>
                                                     </template>
                                                     <template x-for="opt in skOptions()" :key="opt.sk_code">
                                                         <option :value="opt.sk_code" :selected="opt.sk_code === skCode" x-text="opt.sk_code + ' - ' + opt.name"></option>
                                                     </template>
                                                 </select>
-                                                <p x-show="skOptions().length === 0" x-cloak class="mt-1 text-[11px] font-medium text-amber-800 dark:text-amber-300">
-                                                    Semua SK unit pada SS ini sudah dipakai atau belum dipetakan pada SS ini. Pilih Sasaran Strategis (SS) lain yang memiliki SK tersedia.
-                                                </p>
+                                                <p x-show="skOptions().length === 0" x-cloak x-text="emptySkReason()" role="status" class="mt-1.5 rounded border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-950 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200"></p>
                                                 <input type="hidden" name="risk_objective_id" value="{{ $wizardValues['riskObjectiveId'] }}" :value="selectedObjectiveId">
                                                 <input type="hidden" name="objective_code" value="{{ $wizardValues['skCode'] }}" :value="skCode">
                                                 <input type="hidden" name="objective" value="{{ $wizardValues['objective'] }}" :value="objectiveName">
@@ -670,22 +669,31 @@
                                                     <label for="f_kpi_select" class="block text-xs font-semibold text-slate-800 dark:text-slate-200">
                                                         3C. Indikator Kinerja Sasaran (Pilihan berdasarkan SS atau Teks Bebas) <span class="text-rose-600 dark:text-rose-400">*</span>
                                                     </label>
-                                                    <button type="button" x-show="kpiHint" @click="applyKpiHint()" class="text-[11px] font-semibold text-[#0F766E] underline underline-offset-4 dark:text-teal-300">
-                                                        Gunakan indikator bawaan SK
+                                                    <button type="button" x-show="kpiHint" x-cloak @click="applyKpiHint()" class="text-[11px] font-semibold text-[#0F766E] underline underline-offset-4 dark:text-teal-300">
+                                                        Salin indikator bawaan SK
                                                     </button>
                                                 </div>
-                                                <select id="f_kpi_select" x-model="kpiSelectVal" @change="onKpiSelectChange()"
+                                                <select id="f_kpi_select" name="kpi_indicator_choice" x-model="kpiSelectVal" @change="onKpiSelectChange()"
                                                         class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
-                                                    <option value="">Pilih Indikator Kinerja berdasarkan SS</option>
+                                                    <option value="">Pilih Indikator Kinerja berdasarkan SS (opsional / sebagai saran)</option>
                                                     <template x-for="kpiOpt in kpiOptions()" :key="kpiOpt">
                                                         <option :value="kpiOpt" :selected="kpiSelectVal === kpiOpt" x-text="kpiOpt"></option>
                                                     </template>
                                                     <option value="__custom__">Lainnya (Isi teks bebas)</option>
                                                 </select>
-                                                <label for="f_kpi_indicator" class="sr-only">Nilai Indikator Kinerja Sasaran</label>
-                                                <input id="f_kpi_indicator" type="text" name="kpi_indicator" value="{{ $wizardValues['kpiIndicator'] }}" x-model="kpiIndicator" @input="kpiDirty = true; syncKpiSelectFromValue(); clearError('kpi_indicator')" required maxlength="500"
-                                                       placeholder="Pilih dari daftar indikator di atas atau ketik indikator kinerja secara spesifik"
-                                                       class="mt-2 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                                <div x-show="kpiSuggestion" x-cloak class="mt-1.5 flex flex-wrap items-center justify-between gap-2 rounded border border-teal-200 bg-teal-50/70 px-2.5 py-1.5 text-[11px] text-teal-950 dark:border-teal-800 dark:bg-teal-950/40 dark:text-teal-200">
+                                                    <span><strong>Saran indikator terpilih:</strong> <span x-text="kpiSuggestion"></span></span>
+                                                    <button type="button" @click="applyKpiSuggestion()" class="shrink-0 font-bold text-[#0F766E] underline underline-offset-2 dark:text-teal-300">
+                                                        Salin ke kotak
+                                                    </button>
+                                                </div>
+                                                <label for="f_kpi_indicator" class="mt-2 block text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                                                    Nilai / Uraian Indikator Kinerja (pilihan di atas tidak menimpa teks yang Anda ketik)
+                                                </label>
+                                                <input id="f_kpi_indicator" type="text" name="kpi_indicator" value="{{ $wizardValues['kpiIndicator'] }}" x-model="kpiIndicator" @input="kpiDirty = true; clearError('kpi_indicator')" :required="!hasValidKpiChoice()" maxlength="500"
+                                                       :placeholder="kpiInputPlaceholder()"
+                                                       placeholder="Ketik indikator kinerja spesifik atau biarkan kosong untuk memakai pilihan indikator di atas"
+                                                       class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-sm text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
                                                 <span x-cloak x-show="errorFor('kpi_indicator')" x-text="errorFor('kpi_indicator')" class="mt-1 block text-xs font-semibold text-rose-700 dark:text-rose-400"></span>
                                             </div>
 
@@ -1149,6 +1157,11 @@
                                                 19. Dokumen Pendukung / Evidence (Unggah Berkas Maks. 2 MB atau Gunakan Link)
                                             </label>
                                             <div class="mt-2 grid gap-3 md:grid-cols-2">
+                                                <div class="md:col-span-2">
+                                                    <label for="f_evidence_label" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Keterangan Berkas / Tautan Bukti (Opsional)</label>
+                                                    <input id="f_evidence_label" type="text" name="evidence_label" value="{{ $wizardValues['evidenceLabel'] }}" x-model="evidenceLabel" maxlength="255" placeholder="Contoh: Notulen Evaluasi TW-1 / Laporan Kinerja Unit" class="mt-1 min-h-[2.75rem] w-full rounded-md border-slate-300 bg-white text-xs text-slate-900 focus:border-[#0F766E] focus:ring-[#0F766E] dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">
+                                                    <p class="mt-1 text-[11px] text-slate-600 dark:text-slate-400">Keterangan ini akan ditampilkan langsung pada baris dokumen di halaman Document.</p>
+                                                </div>
                                                 <div>
                                                     <label for="f_evidence_file" class="block text-xs font-semibold text-slate-700 dark:text-slate-300">Unggah Berkas Bukti</label>
                                                     <input id="f_evidence_file" type="file" name="evidence_file" accept=".pdf,.doc,.docx,.xls,.xlsx,.jpg,.jpeg,.png" @change="validateEvidenceInput($event)" class="mt-1 block min-h-[2.75rem] w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100">

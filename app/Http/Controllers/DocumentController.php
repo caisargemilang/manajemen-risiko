@@ -58,12 +58,15 @@ class DocumentController extends Controller
         foreach ($risks as $risk) {
             if ($risk->evidence_path) {
                 $name = $risk->evidence_original_name ?: basename($risk->evidence_path);
+                $primaryFileKind = $risk->evidence_label
+                    ? 'Berkas Utama: ' . $risk->evidence_label
+                    : 'Berkas Dokumen Utama / Evaluasi Risiko';
                 $documents->push((object) [
                     'risk' => $risk,
                     'action' => null,
                     'document' => null,
                     'is_link' => false,
-                    'kind' => 'Berkas Dokumen Utama / Evaluasi Risiko',
+                    'kind' => $primaryFileKind,
                     'name' => $name,
                     'unit_name' => $risk->riskUnit?->name ?? '-',
                     'updated_at' => $risk->updated_at,
@@ -77,12 +80,15 @@ class DocumentController extends Controller
             }
 
             if ($risk->evidence_url) {
+                $primaryUrlKind = $risk->evidence_label
+                    ? 'Tautan Utama: ' . $risk->evidence_label
+                    : 'Tautan Dokumen Utama (Link Eksternal)';
                 $documents->push((object) [
                     'risk' => $risk,
                     'action' => null,
                     'document' => null,
                     'is_link' => true,
-                    'kind' => 'Tautan Dokumen Utama (Link Eksternal)',
+                    'kind' => $primaryUrlKind,
                     'name' => $risk->evidence_url,
                     'unit_name' => $risk->riskUnit?->name ?? '-',
                     'updated_at' => $risk->updated_at,
@@ -393,6 +399,9 @@ class DocumentController extends Controller
             } else {
                 $deletedLabel = (string) ($risk->evidence_url ?: 'Tautan Utama');
                 $risk->evidence_url = null;
+            }
+            if (empty($risk->evidence_path) && empty($risk->evidence_url)) {
+                $risk->evidence_label = null;
             }
             $risk->save();
 
